@@ -767,7 +767,13 @@ export class DouDizhuGame extends GameBase {
     const hand = this.hands[actor];
     const lastPlay = this.lastPlay && this.lastPlay.type !== 'pass' ? this.lastPlay : null;
     
-    const playIndices = getAIPlay(hand, lastPlay, this.aiDifficulty);
+    const aiContext = {
+      isLandlord: actor === this.landlordIndex,
+      playedCards: this.playHistory,
+      handSize: hand.length,
+      opponentHandSizes: this.hands.map((h, i) => (i === actor ? 0 : h.length))
+    };
+    const playIndices = getAIPlay(hand, lastPlay, this.aiDifficulty, aiContext);
     
     if (playIndices === null) {
       // Pass
