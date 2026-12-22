@@ -493,14 +493,44 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
       return plays[Math.floor(Math.random() * plays.length)];
     }
     
-    // Medium & Hard: play smallest combination, lower rank first
-    const candidates = [...plays];
+    // Medium & Hard: prefer playing combinations over singles when leading,
+    // so the AI sheds cards faster instead of leading with almost only
+    // single cards. Bombs and rockets are never led (saved for defense).
+    const candidates = [...plays].filter(
+      p => p.type.type !== 'bomb' && p.type.type !== 'rocket'
+    );
+    if (candidates.length === 0) {
+      // Only bombs/rockets available; play the smallest.
+      candidates.push(...plays);
+    }
+    // Multi-card combinations first (shed cards, take control), then fewer
+    // cards (conserve strength), then lower rank.
     candidates.sort((a, b) => {
+      const aMulti = a.cards.length > 1;
+      const bMulti = b.cards.length > 1;
+      if (aMulti !== bMulti) return bMulti ? -1 : 1;
       const lenDiff = a.cards.length - b.cards.length;
       if (lenDiff !== 0) return lenDiff;
       return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
     });
-    return candidates[0];
+    const chosen = candidates[0];
+    // CODE GUARD: when leading, never play a single card if a multi-card
+    // combination (non-bomb) is available. Prevents regression to "all singles".
+    if (chosen.cards.length === 1) {
+      const hasMulti = plays.some(
+        p => p.cards.length > 1 && p.type.type !== 'bomb' && p.type.type !== 'rocket'
+      );
+      if (hasMulti) {
+        return plays
+          .filter(p => p.cards.length > 1 && p.type.type !== 'bomb' && p.type.type !== 'rocket')
+          .sort((a, b) => {
+            const lenDiff = a.cards.length - b.cards.length;
+            if (lenDiff !== 0) return lenDiff;
+            return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
+          })[0];
+      }
+    }
+    return chosen;
   }
   
   // --- There is a target to beat ---

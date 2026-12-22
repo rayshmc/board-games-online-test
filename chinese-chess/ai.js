@@ -68,6 +68,12 @@ import {
   isThreefoldRepetition,
   ensureCurrentPosition
 } from './repetition.js';
+import { getAllLegalMoves } from './rules.js';
+// Move-generation consistency guard target (rules.js is the validation side).
+import {
+  getInitialBoard as rulesGetInitialBoard,
+  getAllLegalMoves as rulesGetAllLegalMoves
+} from './rules.js';
 
 export { hashBoard };
 // #endregion
@@ -349,6 +355,9 @@ function generateMoves(board, color, legalOnly = true) {
   const legal = [];
   for (const m of moves) {
     makeMove(board, m);
+    // A move that attacks the enemy king is a checking move: killing moves
+    // (絕殺) almost always begin with check, so flag it for move ordering.
+    m.givesCheck = isKingAttacked(board, opposite(color));
     if (!isKingAttacked(board, color)) legal.push(m);
     unmakeMove(board, m);
   }
@@ -378,10 +387,17 @@ function orderMoves(moves) {
 }
 
 function moveOrderScore(m) {
-  if (!m.captured) return 0;
-  const victim = PIECE_VALUE[m.captured[2]] || 0;
-  const attacker = PIECE_VALUE[m.attacker[2]] || 0;
-  return victim * 10 - attacker;
+  let score = 0;
+  if (m.captured) {
+    const victim = PIECE_VALUE[m.captured[2]] || 0;
+    const attacker = PIECE_VALUE[m.attacker[2]] || 0;
+    score += victim * 10 - attacker;
+  }
+  // Killing moves (絕殺) almost always begin with check: prioritise checking
+  // moves so alpha-beta finds the forcing line earlier within the time budget.
+  // A check bonus outranks capturing a low-value piece, but not a major piece.
+  if (m.givesCheck) score += 1000;
+  return score;
 }
 
 function outOfTime(ctx) {
@@ -561,6 +577,24 @@ function makeSearchStats(nodes, depthReached, elapsedMs) {
   };
 }
 
+// CODE GUARD: the AI must never return a move that rules.js considers illegal.
+// If this throws, the AI move generator (addKing/addAdvisor/addElephant/
+// addHorse/addRook/addCannon/addPawn) has diverged from rules.js legality — fix
+// the generator, do not weaken or remove this guard. See also:
+// https://github.com/.../STRUCTURES.md §4.1 (AI and rules.js must stay consistent).
+function assertValidAIMove(board, color, move) {
+  if (!move) return;
+  const legal = getAllLegalMoves(board, color);
+  const ok = legal.some(
+    (l) =>
+      l.from.row === move.from.row &&
+      l.from.col === move.from.col &&
+      l.to.row === move.to.row &&
+      l.to.col === move.to.col
+  );
+  if (!ok) throw new Error(`AI returned an illegal move: ${JSON.stringify(move)}`);
+}
+
 export async function findBestMoveWithStats(board, color, difficulty = 'medium', history = [], options = {}) {
   const baseCfg = DIFFICULTY[difficulty] || DIFFICULTY.medium;
   const cfg = { ...baseCfg, ...(options || {}) };
@@ -684,6 +718,9 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
     if (bestScore >= MATE_SCORE - 1000) break;
   }
 
+  // CODE GUARD: never hand the controller an illegal move.
+  assertValidAIMove(board, color, toPublicMove(bestMove));
+
   return {
     move: toPublicMove(bestMove),
     stats: makeSearchStats(ctx.nodes, depthReached, Date.now() - startedAt)
@@ -693,4 +730,47 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
 export async function findBestMove(board, color, difficulty = 'medium', history = []) {
   return (await findBestMoveWithStats(board, color, difficulty, history)).move;
 }
+
+// #region CODE GUARD: AI move generator vs rules.js consistency
+//
+// FEEDBACK #3 (Chinese Chess AI): "strange moves, detached from logic."
+// Root-cause risk: ai.js duplicates rules.js's movement rules (addKing/addAdvisor/
+// addElephant/addHorse/addRook/addCannon/addPawn vs isValidMoveBasic). If a future
+// edit touches one side and not the other, the AI may generate illegal or bizarre
+// moves that rules.js rejects. This guard runs once at module load on the initial
+// board and throws a clear error if the two diverge, so the regression is caught
+// immediately instead of surfacing as "strange moves" in play.
+//
+// Related ISSUES.md entries: #150 (duplicated move generator), #204 (isKingAttacked
+// duplicates isInCheck). Do not remove this guard without replacing it with an
+// equivalent consistency check.
+function aiMoveKey(m) {
+  return m.from.row + ',' + m.from.col + '|' + m.to.row + ',' + m.to.col;
+}
+
+export function assertAIGeneratorMatchesRules(board) {
+  const keySet = (moves) => new Set(moves.map(aiMoveKey));
+  let missing = 0;
+  let extra = 0;
+  for (const color of [RED, BLACK]) {
+    const work = board.map((row) => row.slice());
+    const aiMoves = generateLegalMoves(board, color);
+    const rulesMoves = rulesGetAllLegalMoves(work, color);
+    const aiSet = keySet(aiMoves);
+    const rulesSet = keySet(rulesMoves);
+    for (const m of rulesMoves) if (!aiSet.has(aiMoveKey(m))) missing++;
+    for (const m of aiMoves) if (!rulesSet.has(aiMoveKey(m))) extra++;
+  }
+  if (missing > 0 || extra > 0) {
+    throw new Error(
+      'AI move generator (ai.js) diverges from rules.js: ' +
+      missing + ' legal moves missing, ' + extra + ' extra moves. ' +
+      'Keep ai.js generators in sync with rules.js to avoid "strange moves".'
+    );
+  }
+}
+
+// Run once at module load on the standard initial position.
+assertAIGeneratorMatchesRules(rulesGetInitialBoard());
+// #endregion
 // #endregion
