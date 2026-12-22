@@ -292,7 +292,7 @@ export class DouDizhuGame extends GameBase {
         this.makePass(this.currentPlayer);
       } else if (Array.isArray(from)) {
         const selectedCards = from.map(i => this.hands[this.currentPlayer][i]);
-        const validation = validatePlay(selectedCards, this.lastPlay);
+        const validation = validatePlay(selectedCards, this.lastPlay, this.hands[this.currentPlayer]);
         if (validation.valid) {
           this.makePlay(this.currentPlayer, selectedCards, validation);
         }
@@ -546,7 +546,7 @@ export class DouDizhuGame extends GameBase {
       .map(i => this.hands[actor][i]);
     
     // Validate play
-    const validation = validatePlay(selectedCards, this.lastPlay);
+    const validation = validatePlay(selectedCards, this.lastPlay, this.hands[actor]);
     if (!validation.valid) {
       this.showInvalidPlayModal(validation.error || formatDouDizhuString('invalidMove'));
       sounds.playError();
@@ -780,7 +780,7 @@ export class DouDizhuGame extends GameBase {
       this.makePass(actor);
     } else {
       const cards = playIndices.map(i => hand[i]);
-      const validation = validatePlay(cards, this.lastPlay);
+      const validation = validatePlay(cards, this.lastPlay, hand);
       if (validation.valid) {
         this.makePlay(actor, cards, validation);
         return; // makePlay handled advance / win / next schedule

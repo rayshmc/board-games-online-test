@@ -184,7 +184,7 @@ export const ONLINE_CONFIG = {
       const hand = this.hands[this.currentPlayer] || [];
       const cards = selected.map(i => hand[i]);
       if (cards.some(card => !card)) return;
-      const validation = validatePlay(cards, this.lastPlay);
+      const validation = validatePlay(cards, this.lastPlay, hand);
       if (!validation.valid) {
         if (typeof this.showInvalidPlayModal === 'function') {
           this.showInvalidPlayModal(validation.error || '不合法的牌型');
