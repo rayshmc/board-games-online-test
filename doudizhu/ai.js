@@ -454,14 +454,6 @@ export function findValidPlays(hand, targetMove, difficulty) {
 }
 
 /**
- * Choose best play from valid plays
- * @param {Array} plays - Valid plays from findValidPlays
- * @param {Array} hand - Full hand
- * @param {Object} targetMove - Move to beat
- * @param {string} difficulty - AI difficulty
- * @returns {Object|null} Best play or null (pass)
- */
-/**
  * Choose best play from valid plays, with difficulty-aware strategy.
  * @param {Array} plays - Valid plays from findValidPlays
  * @param {Array} hand - Full hand
@@ -535,9 +527,11 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   
   // --- Bombs ---
   const bombBeaters = bombs.filter(b => {
-    const bRank = b.type.rank || '3';
-    const tRank = targetMove.rank || '3';
-    return RANK_VALUE[bRank] > RANK_VALUE[tRank];
+    // A bomb beats any non-bomb target regardless of rank; only bomb-vs-bomb compares rank.
+    if (targetMove.type === 'bomb') {
+      return RANK_VALUE[b.type.rank || '3'] > RANK_VALUE[targetMove.rank || '3'];
+    }
+    return true;
   });
   
   if (bombBeaters.length > 0) {
