@@ -111,10 +111,12 @@ class GomokuGame extends GameBase {
     this.isGameOver = false;
     this.previewMove = null;
 
-    // 50-move rule tracking (moves since last "progress" - in Gomoku, we track total moves)
-    this.moveCount = 0;
-    this.drawMoveLimit = 100; // 50 moves each = 100 half-moves
-
+    // CODE GUARD (Feedback: Gomoku 50-move rule): Gomoku has NO captures -- pieces are
+    // never removed once placed -- so there is no "progress" to reset on and no
+    // chess-style 50-move rule applies. Declaring a draw after 100 half-moves wrongly
+    // ends long games. The only Gomoku draws are board-full (checked in makeMove) and
+    // threefold repetition (positionHistory below). Do NOT re-add moveCount /
+    // drawMoveLimit or a 50-move draw check here.
     // Threefold repetition detection
     this.positionHistory = [];
 
@@ -240,7 +242,6 @@ class GomokuGame extends GameBase {
 
     // Record position for threefold repetition detection
     this.recordPosition();
-    this.moveCount = (this.moveCount || 0) + 1;
 
     // Normal turn switching
     this.turn = this.turn === BLACK ? WHITE : BLACK;
@@ -290,7 +291,6 @@ class GomokuGame extends GameBase {
     this.moves.pop();
     
     // Decrement move count and remove last position from history
-    this.moveCount = Math.max(0, (this.moveCount || 1) - 1);
     if (this.positionHistory.length > 0) this.positionHistory.pop();
 
     this.lastMove = this.history.length > 0 ? { row: this.history[this.history.length - 1].row, col: this.history[this.history.length - 1].col } : null;
@@ -451,7 +451,6 @@ class GomokuGame extends GameBase {
   resetGameSpecificState() {
     this.winCells = null;
     this.previewMove = null;
-    this.moveCount = 0;
     this.positionHistory = [];
     this.recordPosition(); // Record initial empty board position
   }
@@ -490,11 +489,8 @@ class GomokuGame extends GameBase {
       return true;
     }
 
-    // 50-move rule (100 half-moves without capture - Gomoku has no captures, so use move count)
-    if (this.moveCount >= this.drawMoveLimit) {
-      return true;
-    }
-
+    // Gomoku has no captures, so there is no 50-move rule; board-full is the
+    // other draw condition (checked in makeMove via isBoardFull).
     return false;
   }
 
@@ -510,9 +506,6 @@ class GomokuGame extends GameBase {
     }
     if (repetitionCount >= 3) {
       return '三次重複局面';
-    }
-    if (this.moveCount >= this.drawMoveLimit) {
-      return `${this.drawMoveLimit / 2}手無進展 (50手規則)`;
     }
     return '平手';
   }
