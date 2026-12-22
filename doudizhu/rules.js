@@ -299,11 +299,31 @@ export function isValidMove(currentMove, previousMove) {
  * @param {Object} lastPlay - Last play on table { type, rank, count, cards } or null
  * @returns {Object} { valid: boolean, type, rank, count, error? }
  */
-export function validatePlay(selectedCards, lastPlay) {
+export function validatePlay(selectedCards, lastPlay, hand) {
   if (!selectedCards || selectedCards.length === 0) {
     return { valid: true, type: 'pass' }; // Pass is always valid
   }
-  
+
+  // CODE GUARD (ISSUES.md: Dou Dizhu validatePlay hand check): verify the
+  // selected cards are actually a subset of the player's hand. Without this,
+  // an online client could fabricate card indices and play cards it does not
+  // own. hand is optional so existing local callers keep working, but every
+  // call site now passes the actor's hand.
+  if (hand) {
+    const handCounts = {};
+    for (const card of hand) {
+      const key = card.rank + ':' + card.suit;
+      handCounts[key] = (handCounts[key] || 0) + 1;
+    }
+    for (const card of selectedCards) {
+      const key = card.rank + ':' + card.suit;
+      if (!handCounts[key] || handCounts[key] <= 0) {
+        return { valid: false, error: '你沒有這張牌' }; // you do not own this card
+      }
+      handCounts[key]--;
+    }
+  }
+
   const currentType = getCardType(selectedCards);
   if (currentType.type === 'invalid') {
     return { valid: false, error: '不合法的牌型' };
