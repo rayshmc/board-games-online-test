@@ -163,10 +163,24 @@ class GomokuGame extends GameBase {
     const y = e.clientY - rect.top;
 
     const cell = this.renderer.getCellFromPoint(x, y);
-    if (!cell) return;
+    if (!cell) {
+      // Click outside the board (board edge): resize() cleared the canvas
+      // bitmap, so re-render to repaint the board and avoid a blank screen.
+      // CODE GUARD: this.render() MUST NOT be removed — without it, clicking
+      // outside the board leaves a blank/black canvas (Feedback #2: Gomoku
+      // black screen when edge is clicked or six-in-a-row is rejected).
+      this.render();
+      return;
+    }
 
     const { row, col } = cell;
     this.makeMove(row, col);
+    // CODE GUARD: handleClick must always leave the board rendered. If makeMove()
+    // or the !cell branch above is changed to skip rendering, a board-edge click
+    // or rejected move leaves a blank/black canvas (Feedback #2).
+    if (this.renderer.lastBoard !== this.board) {
+      throw new Error('Gomoku CODE GUARD: handleClick exited without rendering the board');
+    }
   }
 
   handleMove(e) {
@@ -188,12 +202,34 @@ class GomokuGame extends GameBase {
 
   makeMove(row, col) {
     if (this.isGameOver) return { success: false };
-    if (this.board[row][col] !== null) return { success: false };
+    // Capture the cell before any mutation attempt so rejected moves can be
+    // verified to leave the board unchanged (CODE GUARD below).
+    const cellBefore = this.board[row][col];
+    if (this.board[row][col] !== null) {
+      // Occupied cell: resize() in handleClick already cleared the canvas
+      // bitmap, so re-render to avoid leaving a blank screen.
+      this.render();
+      return { success: false };
+    }
 
     const moveColor = this.turn;
     const result = makeMove(this.board, row, col, moveColor, BOARD_SIZE);
     
-    if (!result.success) return result;
+    if (!result.success) {
+      // Rejected move (e.g. forbidden overline / Renju 長連): resize() in
+      // handleClick already cleared the canvas bitmap, so re-render to avoid
+      // leaving a blank (black) screen.
+      this.render();
+      // CODE GUARD: a rejected move (forbidden overline / occupied cell) must
+      // never mutate the board cell. If this trips, a future edit removed the
+      // this.render() re-render above or made makeMove() mutate on rejection —
+      // restore the re-render and the non-mutating behavior to prevent the
+      // black-screen regression (Feedback #2: six-in-a-row caused blank screen).
+      if (this.board[row][col] !== cellBefore) {
+        throw new Error('Gomoku CODE GUARD: rejected move mutated board cell at (' + row + ',' + col + ')');
+      }
+      return result;
+    }
 
     sounds.playMove();
 

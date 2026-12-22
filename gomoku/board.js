@@ -126,9 +126,20 @@ export class BoardRenderer {
     this.lastOpts = { selected, lastMove, winCells, isGameOver, overlayText, overlayAlpha, isFlipped, previewMove };
 
     const dpr = window.devicePixelRatio || 1;
-    const width = this.canvas.width / dpr;
-    const height = this.canvas.height / dpr;
-    if (!width || !height) return;
+    // Always paint to a valid backing size. A zero-size canvas (e.g. before the
+    // first layout, after a view show/hide, or during an iPad resize/layout
+    // shift) previously made draw() bail out here and left the board blank /
+    // black. Establish a size via resize() so the board always repaints instead
+    // of silently going blank. This guard prevents regressions where future
+    // edits re-introduce an early "return" on a zero-size canvas.
+    let width = this.canvas.width / dpr;
+    let height = this.canvas.height / dpr;
+    if (!width || !height) {
+      this.resize();
+      width = this.canvas.width / dpr;
+      height = this.canvas.height / dpr;
+    }
+    if (!width || !height) return; // last resort: nothing to paint to
 
     this.ctx.clearRect(0, 0, width, height);
     // Board background light brown matching Chinese Chess board
