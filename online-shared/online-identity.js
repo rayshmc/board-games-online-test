@@ -8,8 +8,23 @@ import { startConnectionMonitor, stopConnectionMonitor } from './online-connecti
 
 // Firebase keys cannot contain . # $ [ ] / — encode the username for use as a
 // node key in the ownership registry.
+// NOTE: encodeURIComponent leaves . # $ [ ] / (and reserved URI chars)
+// unencoded, so each Firebase-forbidden character must be replaced explicitly.
+// CODE GUARD: the returned key must never contain a raw Firebase-forbidden
+// character (ISSUES.md: encodeName Firebase key chars). If this throws, a
+// future edit broke the encoding — restore the full replacement set below.
 export function encodeName(name) {
-  return encodeURIComponent(name.normalize('NFC')).replace(/\./g, '%2E');
+  let encoded = encodeURIComponent(name.normalize('NFC'))
+    .replace(/\./g, '%2E')
+    .replace(/#/g, '%23')
+    .replace(/\$/g, '%24')
+    .replace(/\[/g, '%5B')
+    .replace(/\]/g, '%5D')
+    .replace(/\//g, '%2F');
+  if (/[.#$\[\]\/]/.test(encoded)) {
+    throw new Error('encodeName produced a Firebase-forbidden key character');
+  }
+  return encoded;
 }
 
 // Atomically claim a username so two players can never both hold the same one.
