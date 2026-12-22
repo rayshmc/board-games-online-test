@@ -1,0 +1,286 @@
+/* #region CELL 10: 五子棋 UI 佈局與回合指示器樣式 */
+/* Local mode: the move-record panel is absolutely positioned in the left margin
+   (see below), so it does not consume layout width. The wrapper therefore only
+   needs to reserve the same 21rem of vertical chrome as online mode, leaving the
+   board itself at 100vh - 23rem in both modes (the 2rem wrapper padding plus the
+   21rem chrome). Keeping the wrapper centered keeps the board centered too. */
+#view-gomoku .gomoku-game-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: max(32.5rem, min(100rem, calc(100vh - 21rem)));
+  padding: 1rem;
+  box-sizing: border-box;
+  min-height: 0;
+}
+
+@supports (height: 100dvh) {
+  #view-gomoku .gomoku-game-wrapper {
+    max-width: max(32.5rem, min(100rem, calc(100dvh - 21rem)));
+  }
+}
+
+/* ONLINE mode: the wrapper carries BOTH side panels (move record 12.5rem +
+   spectator/chat 17.5rem + two 1rem gaps + 2rem wrapper padding = 34rem), i.e.
+   32rem of panels/gaps beyond the bare board. The local wrapper has no layout
+   panel (the record panel floats in the margin), so this rule is 32rem wider
+   than the local one, and the board itself stays at the same 100vh - 23rem in
+   both modes.
+   Higher specificity (ID + class) guarantees it overrides the base
+   #view-gomoku .gomoku-game-wrapper rule. */
+#view-gomoku.body-online-gomoku .gomoku-game-wrapper,
+body.online-gomoku #view-gomoku .gomoku-game-wrapper {
+  max-width: max(64.5rem, min(132rem, calc(100vh - 21rem + 32rem)));
+}
+@supports (height: 100dvh) {
+  #view-gomoku.body-online-gomoku .gomoku-game-wrapper,
+  body.online-gomoku #view-gomoku .gomoku-game-wrapper {
+    max-width: max(64.5rem, min(132rem, calc(100dvh - 21rem + 32rem)));
+  }
+}
+
+/* Gomoku uses a square board, unlike the 9:10 Chinese chess board. */
+.gomoku-board-container {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  /* No min-height floor: with aspect-ratio 1/1 the height follows the width,
+     and a hard floor would stretch the square board on short windows. */
+}
+
+/* Use the shared flex layout from record.css for board-and-record:
+   order 1: move-record-panel (left, absolutely positioned in local mode)
+   order 2: board-container (center)
+   order 3: online-side-column (right) */
+#view-gomoku .board-and-record {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  /* Stretch to fill wrapper width despite align-items: center on parent */
+  align-self: stretch;
+  /* Anchor for the absolutely positioned local move-record panel. */
+  position: relative;
+}
+
+#view-gomoku .board-and-record .board-container {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  order: 2;
+}
+
+/* Move-record panel. In local mode it floats to the LEFT of the board (outside
+   the flex flow) so the board stays centered on the page. Online mode restores
+   it to a normal in-row panel below. */
+#view-gomoku .move-record-panel {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  margin-right: 1rem;
+  width: 12.5rem;
+  max-height: 40vh;
+  flex: 0 0 12.5rem;
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.35);
+  border: 0.063rem solid #5c4033;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  order: 1;
+}
+
+/* Live board: right-hand column holding the spectator list + chat. */
+#view-gomoku .online-side-column {
+  flex: 0 0 17.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  max-height: 62vh;
+  order: 3;
+}
+
+/* Not enough room beside the board: stack panels vertically under board.
+   Order: Board (top) -> Chat/Side Column -> Record Panel.
+   Breakpoint at 45rem for mobile (matches responsive.css and record.css). */
+@media (max-width: 45rem) {
+  #view-gomoku .board-and-record {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+  }
+  /* Board stays on top */
+  #view-gomoku .board-and-record .board-container {
+    order: 0;
+    width: 100%;
+  }
+  /* Chat/side column first (order 1) */
+  #view-gomoku .online-side-column {
+    order: 1;
+    width: 100%;
+    max-height: 30vh;
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+  /* Record panel second (order 2) */
+  #view-gomoku .move-record-panel {
+    position: static;
+    right: auto;
+    width: 100%;
+    max-width: none;
+    max-height: 24vh;
+    margin-right: 0;
+    order: 2;
+    flex: 0 0 auto;
+  }
+}
+
+/* Online mode on desktop keeps the record panel inside the flex row, to the left
+   of the board, because the wrapper is widened to fit both side panels. */
+@media (min-width: 45.063rem) {
+  #view-gomoku.body-online-gomoku .move-record-panel,
+  body.online-gomoku #view-gomoku .move-record-panel {
+    position: static;
+    right: auto;
+    width: 12.5rem;
+    margin-right: 0;
+    flex: 0 0 12.5rem;
+    max-height: 62vh;
+    order: 1;
+  }
+  /* Side column stays on right on desktop */
+  #view-gomoku .online-side-column {
+    order: 3;
+  }
+
+  /* Online Gomoku: center the board horizontally within the available space.
+     Prevent vertical overextension so the board stays a perfect square
+     without extra space below it. */
+  body.online-gomoku #view-gomoku .board-and-record .board-container {
+    flex: 0 0 auto;
+    max-width: 100%;
+    max-height: calc(100vh - 26.25rem);
+    max-height: calc(100dvh - 26.25rem);
+    margin: 0 auto;
+    align-self: center;
+  }
+}
+
+/* Header above the board, centered. */
+#view-gomoku .game-header {
+  text-align: center;
+  width: 100%;
+}
+
+/* Turn indicator - match Chinese Chess style: simple colored text, no background boxes */
+#view-gomoku .status-bar {
+  font-size: 1.25rem;
+  font-weight: bold;
+}
+
+#gomoku-turn-indicator {
+  display: inline-block;
+  padding: 0.375rem 1rem;
+  border-radius: 0.375rem;
+  font-size: 1.1rem;
+  font-weight: bold;
+  transition: color 0.2s ease;
+}
+
+/* Color variations for black/white sides - match Chinese Chess */
+#gomoku-turn-indicator.turn.black {
+  color: #4db6ac;
+}
+
+#gomoku-turn-indicator.turn.white {
+  color: #f0f0f0;
+}
+
+/* Online turn indicator variations - use text color like Chinese Chess */
+#gomoku-turn-indicator.my-turn {
+  color: #4caf50;
+  animation: turnPulse 1.5s ease-in-out infinite;
+}
+
+#gomoku-turn-indicator.opponent-turn {
+  color: #ef5350;
+}
+
+#gomoku-turn-indicator.spectator {
+  color: #42a5f5;
+}
+
+@keyframes turnPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #gomoku-turn-indicator.my-turn { animation: none; opacity: 1; }
+}
+
+/* Online Gomoku: player name bar styling (match Chinese Chess) */
+body.online-gomoku .player-name-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  margin-top: 0.5rem;
+  box-shadow: 0 0.125rem 0.5rem rgba(0, 0, 0, 0.3);
+}
+
+body.online-gomoku .player-name-bar .pname {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 0.375rem;
+  transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+body.online-gomoku .player-name-bar .pname.me {
+  outline: 0.125rem solid #ffd700;
+}
+
+body.online-gomoku .player-name-bar .pname.me::after {
+  content: '（你）';
+  font-size: 0.85rem;
+  color: #ffd700;
+}
+
+/* Turn active glow for active player */
+body.online-gomoku .player-name-bar .pname.turn-active {
+  animation: turnPulse 1.5s ease-in-out infinite;
+}
+body.online-gomoku .player-name-bar .pname.turn-active::before {
+  content: '▶';
+  margin-right: 0.375rem;
+  font-size: 0.9em;
+  color: #ffd700;
+}
+body.online-gomoku .player-name-bar .black-side.turn-active {
+  background: rgba(77, 182, 172, 0.4);
+  box-shadow: 0 0 0.875rem rgba(77, 182, 172, 0.85), inset 0 0 0 0.125rem #4db6ac;
+  transform: scale(1.05);
+}
+body.online-gomoku .player-name-bar .white-side.turn-active {
+  background: rgba(240, 240, 240, 0.5);
+  box-shadow: 0 0 0.875rem rgba(240, 240, 240, 0.8), inset 0 0 0 0.125rem #e0e0e0;
+  color: #1e261c;
+  transform: scale(1.05);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.online-gomoku .player-name-bar .pname.turn-active {
+    animation: none;
+    transform: scale(1.05);
+  }
+}
+
+/* #endregion */
