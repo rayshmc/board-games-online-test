@@ -1,0 +1,36 @@
+{
+  "type": "module",
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "firebase": "^10.8.0",
+    "jsdom": "^31.2.0",
+    "playwright": "^1.66.0"
+  },
+  "name": "boardgamesonline",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node tests/runner.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rayshmc/board-games-online.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/rayshmc/board-games-online/issues"
+  },
+  "homepage": "https://github.com/rayshmc/board-games-online#readme",
+  "devDependencies": {
+    "@google/clasp": "^3.4.1",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
