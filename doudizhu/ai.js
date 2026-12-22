@@ -250,7 +250,6 @@ export function findValidPlays(hand, targetMove, difficulty) {
             const indices = [...threeCards.map(x => x.index), byRank[kickerRank][0].index];
             tryAdd(cards, indices);
             if (!shouldContinue()) return plays;
-            break;
           }
         }
       }
@@ -275,7 +274,6 @@ export function findValidPlays(hand, targetMove, difficulty) {
             const indices = [...threeCards.map(x => x.index), ...byRank[pairRank].slice(0, 2).map(x => x.index)];
             tryAdd(cards, indices);
             if (!shouldContinue()) return plays;
-            break;
           }
         }
       }
@@ -463,31 +461,69 @@ export function findValidPlays(hand, targetMove, difficulty) {
  * @param {string} difficulty - AI difficulty
  * @returns {Object|null} Best play or null (pass)
  */
-function chooseBestPlay(plays, hand, targetMove, difficulty) {
+/**
+ * Choose best play from valid plays, with difficulty-aware strategy.
+ * @param {Array} plays - Valid plays from findValidPlays
+ * @param {Array} hand - Full hand
+ * @param {Object} targetMove - Move to beat (null when leading)
+ * @param {string} difficulty - AI difficulty
+ * @param {Object} [aiContext] - Optional context: { isLandlord, playedCards, handSize, opponentHandSizes }
+ * @returns {Object|null} Best play or null (pass)
+ */
+function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   if (plays.length === 0) return null;
+  
+  const {
+    isLandlord = false,
+    playedCards = [],
+    handSize = hand.length,
+    opponentHandSizes = []
+  } = aiContext;
   
   // Separate bombs/rockets from regular plays
   const bombs = plays.filter(p => p.type.type === 'bomb');
   const rockets = plays.filter(p => p.type.type === 'rocket');
   const nonBomb = plays.filter(p => p.type.type !== 'bomb' && p.type.type !== 'rocket');
   
-  // If must play (first move or after pass), play smallest combination
-  // Prefer combinations over singles: sort by card count ascending, then by rank
+  // Card counting: how many of each rank remain unplayed
+  const remaining = estimateRemainingCards(playedCards);
+  
+  // --- Leading (no target to beat, or after a pass) ---
   if (!targetMove || targetMove.type === 'pass') {
+    // Hard endgame: try to go out immediately if possible
+    if (difficulty === AI_DIFFICULTY.HARD && handSize <= 4) {
+      const goOut = plays.find(p => p.cards.length === handSize);
+      if (goOut) return goOut;
+    }
+    
+    if (difficulty === AI_DIFFICULTY.EASY) {
+      // Easy: pick a random valid play (suboptimal, misses tempo)
+      return plays[Math.floor(Math.random() * plays.length)];
+    }
+    
+    // Medium & Hard: play smallest combination, lower rank first
     const candidates = [...plays];
     candidates.sort((a, b) => {
-      // Prefer fewer cards (smaller combinations)
       const lenDiff = a.cards.length - b.cards.length;
       if (lenDiff !== 0) return lenDiff;
-      // Then lower rank first
       return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
     });
     return candidates[0];
   }
   
-  // There is a target to beat
-  // 1. Try non-bomb plays that can beat target (prefer smallest)
+  // --- There is a target to beat ---
   const beaters = nonBomb.filter(p => p.type.type !== 'pass');
+  
+  if (difficulty === AI_DIFFICULTY.EASY) {
+    // Easy: 35% chance to pass even when able to beat (missed opportunity)
+    if (Math.random() < 0.35) return null;
+    // Pick a random beater instead of the smallest (suboptimal card use)
+    if (beaters.length > 0) {
+      return beaters[Math.floor(Math.random() * beaters.length)];
+    }
+  }
+  
+  // Medium & Hard: prefer the smallest non-bomb beater (conserves cards)
   if (beaters.length > 0) {
     beaters.sort((a, b) => {
       const lenDiff = a.cards.length - b.cards.length;
@@ -497,21 +533,33 @@ function chooseBestPlay(plays, hand, targetMove, difficulty) {
     return beaters[0];
   }
   
-  // 2. Try bombs that can beat target (prefer smallest bomb that beats target)
+  // --- Bombs ---
   const bombBeaters = bombs.filter(b => {
     const bRank = b.type.rank || '3';
     const tRank = targetMove.rank || '3';
     return RANK_VALUE[bRank] > RANK_VALUE[tRank];
   });
+  
   if (bombBeaters.length > 0) {
+    // Hard: conserve bombs in mid-game; only spend on significant targets
+    if (difficulty === AI_DIFFICULTY.HARD && handSize > 5) {
+      const tRank = targetMove.rank || '3';
+      const significant = targetMove.type === 'bomb' || targetMove.type === 'rocket' ||
+                          RANK_VALUE[tRank] >= RANK_VALUE['A'];
+      if (!significant) return null; // pass and save the bomb for later
+    }
     bombBeaters.sort((a, b) => {
       return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
     });
     return bombBeaters[0];
   }
   
-  // 3. Try rocket as last resort
+  // --- Rocket ---
   if (rockets.length > 0) {
+    // Hard: rocket only when necessary (target is bomb/rocket) or in endgame
+    if (difficulty === AI_DIFFICULTY.HARD && handSize > 3) {
+      if (targetMove.type !== 'bomb' && targetMove.type !== 'rocket') return null;
+    }
     return rockets[0];
   }
   
@@ -524,9 +572,10 @@ function chooseBestPlay(plays, hand, targetMove, difficulty) {
  * @param {Array} hand - AI's current hand
  * @param {Object} lastPlay - Last play on table { type, rank, count, cards, playerIndex } or null
  * @param {string} difficulty - AI difficulty
+ * @param {Object} [aiContext] - Optional context: { isLandlord, playedCards, handSize, opponentHandSizes }
  * @returns {{ move: Array|null, stats: { nodes: number, depthReached: number, elapsedMs: number, nodesPerSec: number } }} Chosen play plus search stats
  */
-export function getAIPlayWithStats(hand, lastPlay, difficulty = AI_DIFFICULTY.MEDIUM) {
+export function getAIPlayWithStats(hand, lastPlay, difficulty = AI_DIFFICULTY.MEDIUM, aiContext = {}) {
   const startedAt = Date.now();
   if (!hand || hand.length === 0) {
     return {
@@ -542,9 +591,22 @@ export function getAIPlayWithStats(hand, lastPlay, difficulty = AI_DIFFICULTY.ME
     count: lastPlay.count
   } : null;
 
+  // Build played-cards list for card counting (Hard AI)
+  let playedCards = [];
+  if (difficulty === AI_DIFFICULTY.HARD && aiContext.playedCards) {
+    playedCards = aiContext.playedCards
+      .filter(p => p && Array.isArray(p.cards))
+      .map(p => p.cards)
+      .flat();
+  }
+
   // Pass difficulty to findValidPlays for optimization (Easy uses limited search)
   const validPlays = findValidPlays(hand, targetMove, difficulty);
-  const bestPlay = chooseBestPlay(validPlays, hand, targetMove, difficulty);
+  const bestPlay = chooseBestPlay(validPlays, hand, targetMove, difficulty, {
+    ...aiContext,
+    playedCards,
+    handSize: hand.length
+  });
   const elapsedMs = Date.now() - startedAt;
   const nodes = validPlays.length;
 
@@ -563,10 +625,11 @@ export function getAIPlayWithStats(hand, lastPlay, difficulty = AI_DIFFICULTY.ME
  * @param {Array} hand
  * @param {Object|null} lastPlay
  * @param {string} [difficulty]
+ * @param {Object} [aiContext] - Optional context passed through to getAIPlayWithStats
  * @returns {Array|null} Cards to play (indices into hand), or null for pass
  */
-export function getAIPlay(hand, lastPlay, difficulty = AI_DIFFICULTY.MEDIUM) {
-  return getAIPlayWithStats(hand, lastPlay, difficulty).move;
+export function getAIPlay(hand, lastPlay, difficulty = AI_DIFFICULTY.MEDIUM, aiContext = {}) {
+  return getAIPlayWithStats(hand, lastPlay, difficulty, aiContext).move;
 }
 
 /**
