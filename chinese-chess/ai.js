@@ -68,7 +68,7 @@ import {
   isThreefoldRepetition,
   ensureCurrentPosition
 } from './repetition.js';
-import { getAllLegalMoves } from './rules.js';
+import { getAllLegalMoves, isInCheck } from './rules.js';
 // Move-generation consistency guard target (rules.js is the validation side).
 import {
   getInitialBoard as rulesGetInitialBoard,
@@ -245,87 +245,8 @@ function addPawn(board, r, c, color, moves) {
   }
 }
 
-function findKing(board, color) {
-  const target = `${color}_k`;
-  const [r0, r1] = PALACE_ROWS[color];
-  for (let r = r0; r <= r1; r++) {
-    for (let c = 3; c <= 5; c++) {
-      if (board[r][c] === target) return { r, c };
-    }
-  }
-  // Fallback (should never be needed): scan the whole board.
-  for (let r = 0; r < 10; r++) {
-    for (let c = 0; c < 9; c++) {
-      if (board[r][c] === target) return { r, c };
-    }
-  }
-  return null;
-}
-
-// Is `color`'s king attacked right now? Also covers 白臉將 / flying general
-// (two kings facing each other on an open file).
-function isKingAttacked(board, color) {
-  const king = findKing(board, color);
-  if (!king) return true; // king already gone
-  const enemy = opposite(color);
-  const kr = king.r;
-  const kc = king.c;
-
-  // Rook, cannon and flying-general rays.
-  for (const [dr, dc] of ORTHO_STEPS) {
-    let r = kr + dr;
-    let c = kc + dc;
-    let blockers = 0;
-
-    while (inside(r, c)) {
-      const piece = board[r][c];
-      if (piece) {
-        if (blockers === 0) {
-          blockers = 1;
-          if (piece[0] === enemy) {
-            const type = piece[2];
-            if (type === 'r') return true;
-            if (type === 'k' && dc === 0) return true; // flying general
-          }
-        } else {
-          // Second piece on the ray: only a cannon can jump to attack.
-          if (piece[0] === enemy && piece[2] === 'c') return true;
-          break;
-        }
-      }
-      r += dr;
-      c += dc;
-    }
-  }
-
-  // Horse attacks (respecting the hobbling leg).
-  for (const [dr, dc] of KNIGHT_STEPS) {
-    const nr = kr + dr;
-    const nc = kc + dc;
-    if (!inside(nr, nc)) continue;
-    const piece = board[nr][nc];
-    if (!piece || piece[0] !== enemy || piece[2] !== 'n') continue;
-    const legR = nr - (Math.abs(dr) === 2 ? Math.sign(dr) : 0);
-    const legC = nc - (Math.abs(dc) === 2 ? Math.sign(dc) : 0);
-    if (!board[legR][legC]) return true;
-  }
-
-  // Pawn attacks: an enemy soldier one step in front of the king, or beside it
-  // (kings live behind the river, so a soldier standing next to one has
-  // necessarily crossed and may step sideways).
-  const frontRow = kr + (color === RED ? -1 : 1);
-  if (inside(frontRow, kc)) {
-    const p = board[frontRow][kc];
-    if (p && p[0] === enemy && p[2] === 'p') return true;
-  }
-  for (const dc of [-1, 1]) {
-    if (!inside(kr, kc + dc)) continue;
-    const p = board[kr][kc + dc];
-    if (p && p[0] === enemy && p[2] === 'p') return true;
-  }
-
-  return false;
-}
+// isKingAttacked removed — use rules.js isInCheck instead to avoid duplication.
+// See ISSUES.md #153 (Chinese Chess AI: isKingAttacked duplicates rules.js isInCheck logic).
 
 // Generate moves for `color`. With legalOnly=true every move is verified not to
 // leave (or put) our own king in check.
@@ -357,8 +278,8 @@ function generateMoves(board, color, legalOnly = true) {
     makeMove(board, m);
     // A move that attacks the enemy king is a checking move: killing moves
     // (絕殺) almost always begin with check, so flag it for move ordering.
-    m.givesCheck = isKingAttacked(board, opposite(color));
-    if (!isKingAttacked(board, color)) legal.push(m);
+    m.givesCheck = isInCheck(board, opposite(color));
+    if (!isInCheck(board, color)) legal.push(m);
     unmakeMove(board, m);
   }
   return legal;
@@ -456,7 +377,7 @@ function quiesce(board, color, alpha, beta, ctx, qDepth, tt, history) {
   if (standPat >= beta) return standPat;
   if (standPat > alpha) alpha = standPat;
 
-  const inCheck = isKingAttacked(board, color);
+  const inCheck = isInCheck(board, color);
   
   // Generate moves: captures always, plus all legal moves if in check
   let moves = generateMoves(board, color, true);
