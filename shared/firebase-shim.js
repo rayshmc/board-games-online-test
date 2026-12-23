@@ -8,19 +8,44 @@ let _firebaseApp = null;
 let _firebaseDatabase = null;
 let _firebaseAuth = null;
 
+// Single shared initialization promise so concurrent callers never trigger
+// duplicate dynamic imports, and callers can await initFirebase() before using
+// the shims. This fixes the race condition where ensureFirebaseModules() was
+// fire-and-forget and the lazy getters threw immediately if the modules had
+// not finished loading yet.
+// CODE GUARD: do not access firebaseApp/firebaseDatabase/firebaseAuth before
+// awaiting initFirebase() (or ensureFirebaseModules()). The getters below
+// throw a clear error if the modules are not ready — callers must call
+// await initFirebase() first (ISSUES.md: Firebase Shim lazy initialization
+// race condition).
+let _initPromise = null;
+
 async function ensureFirebaseModules() {
   if (_firebaseApp && _firebaseDatabase && _firebaseAuth) return;
+  if (_initPromise) return _initPromise;
 
   // Dynamic import of modular Firebase SDK
-  const [appMod, dbMod, authMod] = await Promise.all([
-    import('firebase/app'),
-    import('firebase/database'),
-    import('firebase/auth'),
-  ]);
+  _initPromise = (async () => {
+    const [appMod, dbMod, authMod] = await Promise.all([
+      import('firebase/app'),
+      import('firebase/database'),
+      import('firebase/auth'),
+    ]);
+    _firebaseApp = appMod;
+    _firebaseDatabase = dbMod;
+    _firebaseAuth = authMod;
+  })();
 
-  _firebaseApp = appMod;
-  _firebaseDatabase = dbMod;
-  _firebaseAuth = authMod;
+  return _initPromise;
+}
+
+// Callers MUST await this before using firebaseApp/firebaseDatabase/firebaseAuth.
+// Returns once the modular Firebase SDK is loaded, or throws if loading fails.
+export async function initFirebase() {
+  await ensureFirebaseModules();
+  if (!_firebaseApp || !_firebaseDatabase || !_firebaseAuth) {
+    throw new Error('Firebase shim: modules failed to load');
+  }
 }
 
 function getFirebaseApp() {
