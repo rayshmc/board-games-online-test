@@ -505,10 +505,15 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
     }
     // Multi-card combinations first (shed cards, take control), then fewer
     // cards (conserve strength), then lower rank.
+    // CODE GUARD (Feedback #1: Dou Dizhu AI plays almost all single cards):
+    // multi-card combinations must sort ahead of singles when leading. The
+    // comparator returns -1 when `a` is the multi-card play so it comes first.
+    // If this is ever inverted again, the guard below throws before an all-singles
+    // lead can regress.
     candidates.sort((a, b) => {
       const aMulti = a.cards.length > 1;
       const bMulti = b.cards.length > 1;
-      if (aMulti !== bMulti) return bMulti ? -1 : 1;
+      if (aMulti !== bMulti) return aMulti ? -1 : 1;
       const lenDiff = a.cards.length - b.cards.length;
       if (lenDiff !== 0) return lenDiff;
       return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
