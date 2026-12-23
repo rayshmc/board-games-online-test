@@ -271,6 +271,7 @@ class GomokuGame extends GameBase {
       this.triggerOverlay('平手', this.getDrawReason(), { persist: true });
       this.renderMoveRecord();
       this.render();
+      sounds.playDraw();
       return { success: true, draw: true };
     }
 
