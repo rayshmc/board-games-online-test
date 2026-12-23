@@ -434,15 +434,20 @@ export function createRoomsModule(config) {
           }
         });
 
-        // Check if any seat still occupied
+        // Check if any seat still occupied (other than the leaving user)
         const anySeated = seatKeys.some(key => {
           const seatKey = seatLabels[key];
           const seat = room[seatKey];
           return seat && seat.id !== session.userId;
         });
 
-        if (!anySeated) {
-          // No one left, delete room
+        // Gather other spectators before deciding whether to delete the room.
+        // A room must be preserved if spectators are still watching, even when
+        // no seats are occupied (e.g. the last seated player became a spectator).
+        const otherSpectators = Object.keys(room.spectators || {}).filter(uid => uid !== session.userId);
+
+        if (!anySeated && otherSpectators.length === 0) {
+          // No seated players and no spectators: delete the room.
           return remove(roomRef);
         }
 
@@ -455,12 +460,6 @@ export function createRoomsModule(config) {
           updates.status = 'waiting';
         }
 
-        const otherSpectators = Object.keys(room.spectators || {}).filter(uid => uid !== session.userId);
-        const willBeEmpty = !anySeated && otherSpectators.length === 0;
-
-        if (willBeEmpty) {
-          return remove(roomRef);
-        }
         updates.lastInteraction = Date.now();
         return update(roomRef, updates);
       }).catch(err => console.error('Leave room failed:', err));
