@@ -3,7 +3,8 @@ import { BoardRenderer } from './board.js';
 import { 
   getInitialBoard, 
   makeMove, 
-  undoMove, 
+  undoMove,
+  isForbiddenMove,
   moveToNotation, 
   BLACK, 
   WHITE, 
@@ -195,7 +196,13 @@ class GomokuGame extends GameBase {
 
     const cell = this.renderer.getCellFromPoint(x, y);
     if (cell && this.board[cell.row][cell.col] === null) {
-      this.previewMove = cell;
+      // Only show the preview for valid moves. Under Renju rules, Black
+      // cannot play forbidden moves (overline / double-three / double-four);
+      // showing a preview there misleads the player into clicking a cell that
+      // will be rejected. CODE GUARD: keep this check in sync with makeMove's
+      // forbidden-move validation (configurable-rules.js makeMove / isForbiddenMove).
+      const wouldBeForbidden = this.turn === BLACK && isForbiddenMove(this.board, cell.row, cell.col, BLACK, BOARD_SIZE);
+      this.previewMove = wouldBeForbidden ? null : cell;
     } else {
       this.previewMove = null;
     }
