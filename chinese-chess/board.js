@@ -326,7 +326,7 @@ export class BoardRenderer {
         this.ctx.lineWidth = 1;
         this.ctx.stroke();
 
-        this.ctx.font = `bold ${radius * 1.1}px "Kaiti SC", "KaiTi", sans-serif`;
+        this.ctx.font = `bold ${radius * 1.1}px "Noto Sans SC", "Kaiti SC", "KaiTi", sans-serif`;
         this.ctx.fillStyle = isRed ? '#d32f2f' : '#212121';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
@@ -359,14 +359,14 @@ export class BoardRenderer {
       const hasSubtitle = !!(text.subtitle);
       const titleY = hasSubtitle ? height / 2 - this.cellSize * 0.42 : height / 2;
 
-      ctx.font = `bold ${this.cellSize * 0.9}px "Kaiti SC", "KaiTi", sans-serif`;
+      ctx.font = `bold ${this.cellSize * 0.9}px "Noto Sans SC", "Kaiti SC", "KaiTi", sans-serif`;
       ctx.fillStyle = `rgba(255, 215, 0, ${alpha})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text.title, width / 2, titleY);
 
       if (hasSubtitle) {
-        ctx.font = `bold ${this.cellSize * 0.5}px "Kaiti SC", "KaiTi", sans-serif`;
+        ctx.font = `bold ${this.cellSize * 0.5}px "Noto Sans SC", "Kaiti SC", "KaiTi", sans-serif`;
         ctx.fillStyle = `rgba(255, 255, 255, ${0.9 * alpha})`;
         ctx.fillText(text.subtitle, width / 2, height / 2 + this.cellSize * 0.42);
       }
@@ -382,7 +382,7 @@ export class BoardRenderer {
       ctx.lineWidth = 3;
       ctx.strokeRect(0, bannerY, width, bannerHeight);
 
-      ctx.font = `bold ${this.cellSize * 0.75}px "Kaiti SC", "KaiTi", sans-serif`;
+      ctx.font = `bold ${this.cellSize * 0.75}px "Noto Sans SC", "Kaiti SC", "KaiTi", sans-serif`;
       ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
