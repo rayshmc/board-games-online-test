@@ -1,7 +1,7 @@
 // #region Room view, seating, spectator/chat widgets and match lifecycle (parameterized)
 // Supports N players (2 for Chess/Gomoku, 3 for Dou Dizhu) based on config.seatLabels
 import {
-  ref, get, set, update, remove, onValue, onDisconnect
+  ref, get, set, update, remove, runTransaction, onValue, onDisconnect
 } from 'firebase/database';
 import { getDb, getSession, getConfig, ROOM_STALE_MS } from './online-context.js';
 import { createChatWidgets } from './chat.js';
@@ -332,7 +332,7 @@ export function createRoomsModule(config) {
   function joinSeat(role) {
     const session = getSession();
     if (!session.roomId) return;
-    
+
     // Find seat key for this role
     const roleIndex = roles.indexOf(role);
     if (roleIndex === -1) return;
@@ -341,56 +341,83 @@ export function createRoomsModule(config) {
 
     const roomRef = ref(getDb(), `${paths.rooms}/${session.roomId}`);
 
-    get(roomRef).then(snap => {
-      if (!snap.exists()) {
-        alert('此對局桌已不存在。');
-        handleLeaveRoom();
-        return;
-      }
-      const room = snap.val();
+    // Use a transaction so the seat-availability check and the write are
+    // atomic: a concurrent click or another tab cannot move the user into a
+    // different seat between the read and the write, and a user cannot end up
+    // in two seats at once. The transaction re-runs if the room changes while
+    // it is being processed, so the latest state is always used.
+    runTransaction(roomRef, (room) => {
+      if (!room) return; // abort: room does not exist
+
       const targetSeat = room[seatKey];
-      const otherSeats = otherSeatKeys.map(k => room[k]);
 
+      // Already in this seat: nothing to do
       if (targetSeat && targetSeat.id === session.userId) return;
-      if (targetSeat && targetSeat.id !== session.userId) {
-        alert('該座位已被其他玩家佔用。');
-        return;
-      }
+
+      // Seat taken by someone else: abort
+      if (targetSeat && targetSeat.id !== session.userId) return;
+
       // Check for duplicate name in other seats
-      for (const otherSeat of otherSeats) {
+      for (const k of otherSeatKeys) {
+        const otherSeat = room[k];
         if (otherSeat && otherSeat.id !== session.userId && otherSeat.name === session.username) {
-          alert('此房間已有相同名稱的玩家，請更換名稱後再加入。');
-          return;
+          return; // abort: duplicate name
         }
       }
 
-      const updates = {
-        [seatKey]: { id: session.userId, name: session.username },
-        lastInteraction: Date.now()
-      };
-      
-      // If user was in another seat, clear it
-      for (const otherSeatKey of otherSeatKeys) {
-        const otherSeat = room[otherSeatKey];
+      const newRoom = { ...room };
+      newRoom[seatKey] = { id: session.userId, name: session.username };
+      newRoom.lastInteraction = Date.now();
+
+      // If user was in another seat, clear it (prevents multi-seat occupancy)
+      for (const k of otherSeatKeys) {
+        const otherSeat = room[k];
         if (otherSeat && otherSeat.id === session.userId) {
-          updates[otherSeatKey] = null;
+          newRoom[k] = null;
         }
       }
 
-      const opponentPresent = otherSeats.some(s => s && s.id !== session.userId);
-      updates.status = opponentPresent ? 'playing' : 'waiting';
-
-      session.role = role;
-      setSpectatorEntry(session.roomId, false);
-      
-      // Register onDisconnect handler to clean up seat on disconnect
-      const seatRef = ref(getDb(), `${paths.rooms}/${session.roomId}/${seatKey}`);
-      onDisconnect(seatRef).remove();
-      
-      update(roomRef, updates).catch(err => {
-        console.error('Join seat failed:', err);
-        alert('入座失敗，請確認 Firebase 允許寫入 rooms。');
+      const opponentPresent = otherSeatKeys.some(k => {
+        const s = room[k];
+        return s && s.id !== session.userId;
       });
+      newRoom.status = opponentPresent ? 'playing' : 'waiting';
+
+      return newRoom;
+    }).then(result => {
+      if (result.committed) {
+        session.role = role;
+        setSpectatorEntry(session.roomId, false);
+
+        // Register onDisconnect handler to clean up seat on disconnect
+        const seatRef = ref(getDb(), `${paths.rooms}/${session.roomId}/${seatKey}`);
+        onDisconnect(seatRef).remove();
+      } else {
+        // Transaction aborted: seat taken, duplicate name, or room gone.
+        // Re-read to show the most relevant alert.
+        get(roomRef).then(snap => {
+          if (!snap.exists()) {
+            alert('此對局桌已不存在。');
+            handleLeaveRoom();
+            return;
+          }
+          const room = snap.val();
+          const targetSeat = room[seatKey];
+          if (targetSeat && targetSeat.id !== session.userId && targetSeat.id !== session.userId) {
+            alert('該座位已被其他玩家佔用。');
+            return;
+          }
+          for (const k of otherSeatKeys) {
+            const otherSeat = room[k];
+            if (otherSeat && otherSeat.id !== session.userId && otherSeat.name === session.username) {
+              alert('此房間已有相同名稱的玩家，請更換名稱後再加入。');
+              return;
+            }
+          }
+        }).catch(() => {
+          alert('入座失敗，請稍後再試。');
+        });
+      }
     }).catch(err => {
       console.error('Join seat failed:', err);
       alert('入座失敗，請稍後再試。');
