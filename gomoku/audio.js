@@ -81,6 +81,32 @@ class SoundEffects {
     });
   }
 
+  // 3. 和局音效 (draw sound) - neutral, slightly descending notes.
+  // Gomoku ends in a draw when the board is full with no winner; this gives
+  // audio feedback for draw games, matching Chinese Chess playDraw style.
+  playDraw() {
+    this.init();
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 440, 392, 349.23]; // C5, A4, G4, F4 - descending
+
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.15);
+
+      gain.gain.setValueAtTime(0.25, now + idx * 0.15);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + idx * 0.15 + 0.25);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(now + idx * 0.15);
+      osc.stop(now + idx * 0.15 + 0.25);
+    });
+  }
+
   // Cleanup: close AudioContext to prevent memory leaks
   cleanup() {
     if (this.ctx) {
