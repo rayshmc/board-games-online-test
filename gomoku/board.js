@@ -309,14 +309,14 @@ export class BoardRenderer {
       const hasSubtitle = !!(text.subtitle);
       const titleY = hasSubtitle ? height / 2 - this.cellSize * 0.42 : height / 2;
 
-      ctx.font = `bold ${this.cellSize * 0.9}px "Kaiti SC", "KaiTi", sans-serif`;
+      ctx.font = `bold ${this.cellSize * 0.9}px "Noto Sans SC", "Kaiti SC", "KaiTi", sans-serif`;
       ctx.fillStyle = `rgba(255, 215, 0, ${alpha})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text.title, width / 2, titleY);
 
       if (hasSubtitle) {
-        ctx.font = `bold ${this.cellSize * 0.5}px "Kaiti SC", "KaiTi", sans-serif`;
+        ctx.font = `bold ${this.cellSize * 0.5}px "Noto Sans SC", "Kaiti SC", "KaiTi", sans-serif`;
         ctx.fillStyle = `rgba(255, 255, 255, ${0.9 * alpha})`;
         ctx.fillText(text.subtitle, width / 2, height / 2 + this.cellSize * 0.42);
       }
