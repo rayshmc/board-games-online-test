@@ -91,4 +91,38 @@ export function normalizeMoves(firebaseMoves) {
   }
   return [];
 }
+
+// Rebuild a card array from a Firebase sparse object.
+// Firebase converts arrays to objects with string keys; this restores them
+// to proper arrays so card objects keep their structure.
+// CODE GUARD: do not omit — Dou Dizhu online state restoration depends on
+// hands/bottomCards being real arrays of card objects (ISSUES.md: Firebase
+// Normalizers Dou Dizhu card arrays bug).
+export function normalizeCardArray(firebaseArray) {
+  if (!firebaseArray) return [];
+  if (Array.isArray(firebaseArray)) return firebaseArray;
+  if (typeof firebaseArray === 'object') {
+    return Object.keys(firebaseArray)
+      .map(k => ({ k, idx: Number(k) }))
+      .filter(e => !Number.isNaN(e.idx))
+      .sort((a, b) => a.idx - b.idx)
+      .map(e => firebaseArray[e.k]);
+  }
+  return [];
+}
+
+// Normalize Dou Dizhu-specific card arrays: hands (array of hands) and
+// bottomCards (single card array). Returns a new state object with normalized
+// card arrays so card objects keep their structure after a Firebase round-trip.
+export function normalizeDouDizhuState(state) {
+  if (!state) return state;
+  const result = { ...state };
+  if (state.hands) {
+    result.hands = state.hands.map(hand => normalizeCardArray(hand));
+  }
+  if (state.bottomCards) {
+    result.bottomCards = normalizeCardArray(state.bottomCards);
+  }
+  return result;
+}
 // #endregion

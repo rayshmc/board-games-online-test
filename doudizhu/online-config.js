@@ -13,6 +13,7 @@ import {
   PASS,
   dealCards
 } from './rules.js';
+import { normalizeDouDizhuState } from '../online-shared/firebase-normalizers.js';
 
 /**
  * Create initial game state for a new room or rematch.
@@ -205,6 +206,44 @@ export const ONLINE_CONFIG = {
   enterRoomFn: (roomId) => {
     if (typeof window.joinRoom === 'function') {
       window.joinRoom(roomId);
+    }
+  },
+
+  // Sync protocol for Dou Dizhu: serializes/deserializes the full game state
+  // (hands, bottomCards, phase, etc.) so online state restoration preserves
+  // card ownership across a Firebase round-trip.
+  // CODE GUARD: do not remove — Dou Dizhu online state restoration depends on
+  // hands/bottomCards being proper arrays (ISSUES.md: Firebase Normalizers
+  // Dou Dizhu card arrays bug).
+  syncProtocol: {
+    serialize: (controller) => {
+      const state = controller.getSerializableState ? controller.getSerializableState() : {};
+      return {
+        board: null, // Dou Dizhu doesn't use a board grid
+        turn: controller.currentPlayer,
+        lastMove: controller.lastPlay ? { ...controller.lastPlay } : null,
+        moveCount: controller.moveCount || 0,
+        history: [],
+        moves: [],
+        ...state // hands, bottomCards, phase, landlordIndex, currentBid, etc.
+      };
+    },
+    deserialize: (payload) => {
+      return normalizeDouDizhuState({
+        board: null,
+        turn: payload.currentPlayer,
+        lastMove: payload.lastPlay || null,
+        moveCount: payload.moveCount || 0,
+        history: [],
+        moves: [],
+        ...payload // hands, bottomCards, phase, etc.
+      });
+    },
+    validateMove: () => true, // Dou Dizhu validates moves in its controller
+    applyMove: () => ({ success: true }), // Dou Dizhu applies moves via handleClickFn + makeMove
+    getStateVersion: (controller) => controller.moveCount || 0,
+    restore: (controller, state, version) => {
+      controller.restoreState(normalizeDouDizhuState(state));
     }
   }
 };
