@@ -108,7 +108,7 @@ body.online-gomoku #view-gomoku .gomoku-game-wrapper {
 /* Not enough room beside the board: stack panels vertically under board.
    Order: Board (top) -> Chat/Side Column -> Record Panel.
    Breakpoint at 45rem for mobile (matches responsive.css and record.css). */
-@media (max-width: 45rem) {
+@media (max-width: 62rem) {
   #view-gomoku .board-and-record {
     flex-direction: column;
     align-items: stretch;
