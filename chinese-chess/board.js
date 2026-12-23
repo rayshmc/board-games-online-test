@@ -4,6 +4,10 @@ const CHAR_MAP = {
   'b_k': '將', 'b_a': '士', 'b_b': '象', 'b_n': '馬', 'b_r': '車', 'b_c': '炮', 'b_p': '卒'
 };
 
+// River band text (Traditional Chinese). Extracted to a constant so it can be
+// localized or modified without touching the renderer logic (ISSUES.md #436).
+const RIVER_TEXTS = { left: '楚 河', right: '漢 界' };
+
 export class BoardRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -286,8 +290,8 @@ export class BoardRenderer {
     const riverCenterY = this.padding + 4.5 * this.cellSize;
     const leftCol = this.getCoords(0, 2, isFlipped);   // x honours horizontal flip
     const rightCol = this.getCoords(0, 6, isFlipped);
-    ctx.fillText('楚 河', leftCol.x, riverCenterY);
-    ctx.fillText('漢 界', rightCol.x, riverCenterY);
+    ctx.fillText(RIVER_TEXTS.left, leftCol.x, riverCenterY);
+    ctx.fillText(RIVER_TEXTS.right, rightCol.x, riverCenterY);
   }
 
   drawLine(r1, c1, r2, c2, isFlipped) {
