@@ -88,22 +88,12 @@ export async function createLobbyModule(config, { getSessionKey, getToastFn } = 
         yesBtn.disabled = true;
         yesBtn.textContent = '檢查名稱中...';
 
-        // Use claimUsername directly with retry logic (atomic transaction on takenNames)
-        // No need for separate isUsernameTakenOnline check - claimUsername uses atomic transaction
-        let ok = false;
-        let retries = 3;
-        let delay = 500;
-        
-        for (let attempt = 0; attempt < retries; attempt++) {
-          ok = await onlineIdentity.claimUsername(savedName);
-          if (ok) break;
-          
-          // If failed, wait with exponential backoff before retry
-          if (attempt < retries - 1) {
-            await new Promise(resolve => setTimeout(resolve, delay));
-            delay *= 2; // exponential backoff: 500ms, 1000ms, 2000ms...
-          }
-        }
+        // Use claimUsername directly (atomic transaction on takenNames).
+        // claimUsername handles internal retries for network errors and fails
+        // fast when the name is already taken (transaction abort), so no
+        // redundant retry loop is needed here (avoids nested backoff strategies).
+        // No need for a separate isUsernameTakenOnline check.
+        const ok = await onlineIdentity.claimUsername(savedName);
 
         yesBtn.disabled = false;
         yesBtn.textContent = originalLabel;

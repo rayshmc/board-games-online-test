@@ -55,8 +55,14 @@ export async function claimUsername(name) {
       // Transaction succeeded but name was taken by someone else
       return false;
     } catch (err) {
-      // Transaction failed (network error, permission denied, etc.)
-      // Don't fall back to non-atomic check - retry with backoff instead
+      // Transaction threw an exception: this is a network error or
+      // permission denied, NOT contention. Contention (name taken) causes
+      // the transaction to abort with result.committed === false (handled
+      // above by returning false immediately), which never reaches this
+      // catch block. Only retry on genuine network errors.
+      // CODE GUARD: do not retry on transaction abort (contention) — that
+      // would waste time and load on a name that will never become free
+      // during this call. Only network errors are retried here.
       if (attempt < maxRetries - 1) {
         const jitter = Math.random() * 0.3 * delay; // add jitter
         await new Promise(resolve => setTimeout(resolve, delay + jitter));
