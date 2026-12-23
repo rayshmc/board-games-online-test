@@ -319,12 +319,29 @@ export class GameBase {
       // Reset turn indicator
       this.updateTurnDisplay();
 
-      // Defer first render; track the handle so a racing teardown can cancel it
+      // Paint the board immediately so it never starts blank. Previously the
+      // first resize/render was deferred to a requestAnimationFrame, which left
+      // a visible blank board for at least one frame (longer if the canvas had
+      // no layout size yet). Render synchronously here.
+      //
+      // We still schedule exactly one deferred frame so that a racing teardown
+      // (e.g. quick mode switch) can cancel it before it touches a cleared
+      // renderer. That deferred frame is a no-op once the board has been
+      // painted, so it never re-renders over a valid board or touches a null
+      // renderer after teardown.
+      this._initiallyPainted = false;
+      if (this.renderer) {
+        this.renderer.resize();
+        this.render();
+        this._initiallyPainted = true;
+      }
+
       this._initFrame = requestAnimationFrame(() => {
         this._initFrame = null;
-        if (this.renderer) {
+        if (!this._initiallyPainted && this.renderer) {
           this.renderer.resize();
           this.render();
+          this._initiallyPainted = true;
         }
       });
       initialized = true;
