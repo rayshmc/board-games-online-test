@@ -32,11 +32,12 @@ export async function createLobbyModule(config, { getSessionKey, getToastFn } = 
   const showToast = getToastFn ? getToastFn() : () => {};
 
   // Visibility change handler (shared)
-  document.addEventListener('visibilitychange', () => {
+  const _onVisibilityChange = () => {
     session.tabActive = !document.hidden;
     onlineIdentity.updatePresenceStatus();
     if (session.tabActive && session.roomId) touchCurrentRoom(session.roomId);
-  });
+  };
+  document.addEventListener('visibilitychange', _onVisibilityChange);
 
   // Resolve DOM elements once
   const sessionModal = document.getElementById('session-modal');
@@ -185,6 +186,24 @@ export async function createLobbyModule(config, { getSessionKey, getToastFn } = 
     setupRoomActionButtons();
   }
 
-  return { initOnlineLobby, resetLobbyListeners };
+  // Remove all modal button listeners and shared handlers so they do not
+  // accumulate when switching between online games (e.g. Chess -> Gomoku).
+  // Call this from cleanupCurrentOnlineGame() in main.js before tearing down
+  // the current lobby module.
+  function destroy() {
+    document.removeEventListener('visibilitychange', _onVisibilityChange);
+    const yesBtn = document.getElementById('btn-session-yes');
+    if (yesBtn) yesBtn.onclick = null;
+    const noBtn = document.getElementById('btn-session-no');
+    if (noBtn) noBtn.onclick = null;
+    if (submitBtn) submitBtn.onclick = null;
+    const changeBtn = document.getElementById('btn-change-username');
+    if (changeBtn) changeBtn.onclick = null;
+    const createBtn = document.getElementById('btn-create-room');
+    if (createBtn) createBtn.onclick = null;
+    if (input) input.removeEventListener('input', () => errorMsg.classList.add('hidden'));
+  }
+
+  return { initOnlineLobby, resetLobbyListeners, destroy };
 }
 // #endregion
