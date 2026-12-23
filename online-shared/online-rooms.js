@@ -278,6 +278,8 @@ export function createRoomsModule(config) {
   function setupRoomActionButtons() {
     const seatBtns = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.seat-btn'));
     const btnLeave = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-leave-room'));
+    const btnLeaveSeat = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-leave-room-seat'));
+    const session = getSession();
 
     // Bind each seat button to joinSeat with its role
     seatBtns.forEach((btn, index) => {
@@ -286,6 +288,14 @@ export function createRoomsModule(config) {
       }
     });
     if (btnLeave) btnLeave.onclick = () => handleLeaveRoom();
+    // "Leave seat but keep watching" — clear the seat but stay as a spectator.
+    if (btnLeaveSeat) {
+      btnLeaveSeat.onclick = () => handleLeaveRoom(false, true);
+      // Only show the "leave seat" button when the user is currently seated
+      // (not a spectator, not unseated).
+      const isSeated = session.role && session.role !== 'spectator' && session.role !== 'unseated';
+      btnLeaveSeat.style.display = isSeated ? 'inline-block' : 'none';
+    }
   }
 
   function resetRoomAfterGame(roomId) {
@@ -389,6 +399,10 @@ export function createRoomsModule(config) {
         session.role = role;
         setSpectatorEntry(session.roomId, false);
 
+        // Refresh action buttons so the "leave seat" button shows for
+        // the newly seated player.
+        setupRoomActionButtons();
+
         // Register onDisconnect handler to clean up seat on disconnect
         const seatRef = ref(getDb(), `${paths.rooms}/${session.roomId}/${seatKey}`);
         onDisconnect(seatRef).remove();
@@ -424,7 +438,7 @@ export function createRoomsModule(config) {
     });
   }
 
-  function handleLeaveRoom(skipNavigation = false) {
+  function handleLeaveRoom(skipNavigation = false, becomeSpectator = false) {
     const session = getSession();
     stopRoomHeartbeat();
     document.body.classList.remove(bodyClassOnline);
@@ -435,16 +449,22 @@ export function createRoomsModule(config) {
     window.__onlineMatchStarted = null;
 
     const roomId = session.roomId;
-    session.roomId = null;
-    session.role = null;
+    const userWasSeated = session.role !== null && session.role !== 'spectator' && session.role !== 'unseated';
 
-    if (roomId && session.spectatorEntryActive) {
-      remove(ref(getDb(), `${paths.rooms}/${roomId}/spectators/${session.userId}`)).catch(() => {});
+    // If becoming a spectator, keep the user in the room but clear their seat.
+    // Otherwise fully release the seat and spectator claims below.
+    if (!becomeSpectator) {
+      session.roomId = null;
+      session.role = null;
+
+      if (roomId && session.spectatorEntryActive) {
+        remove(ref(getDb(), `${paths.rooms}/${roomId}/spectators/${session.userId}`)).catch(() => {});
+      }
+      session.spectatorEntryActive = false;
+
+      destroyRoomChat();
+      destroyRoomSpectatorList();
     }
-    session.spectatorEntryActive = false;
-
-    destroyRoomChat();
-    destroyRoomSpectatorList();
 
     if (roomId) {
       const roomRef = ref(getDb(), `${paths.rooms}/${roomId}`);
@@ -453,13 +473,27 @@ export function createRoomsModule(config) {
         const room = snap.val();
         const updates = {};
         
-        // Clear user from any seat
+        // Clear user from any seat (unless becoming spectator — seat is cleared below too)
         seatKeys.forEach(key => {
           const seatKey = seatLabels[key];
           if (room[seatKey] && room[seatKey].id === session.userId) {
             updates[seatKey] = null;
           }
         });
+
+        // If becoming a spectator, register as a spectator instead of fully leaving.
+        if (becomeSpectator && roomId && session.username) {
+          session.spectatorEntryActive = true;
+          session.spectatorJoinedAt = session.spectatorJoinedAt || Date.now();
+          session.role = 'spectator';
+          updates[`spectators/${session.userId}`] = {
+            name: session.username,
+            joinedAt: session.spectatorJoinedAt,
+            lastSeen: Date.now()
+          };
+          // Hide the "leave seat" button since the user is now a spectator.
+          setupRoomActionButtons();
+        }
 
         // Check if any seat still occupied (other than the leaving user)
         const anySeated = seatKeys.some(key => {
@@ -492,7 +526,7 @@ export function createRoomsModule(config) {
       }).catch(err => console.error('Leave room failed:', err));
     }
 
-    if (!skipNavigation) {
+    if (!skipNavigation && !becomeSpectator) {
       goToOnlineLobby();
     }
   }
@@ -510,6 +544,10 @@ export function createRoomsModule(config) {
 
     mountRoomSpectatorList(roomId);
     ensureRoomChat(roomId, 'unseated', session.username);
+
+    // Refresh action buttons so the "leave seat" button reflects the user's
+    // seated/spectator state when entering a room.
+    setupRoomActionButtons();
   }
 
   let roomHeartbeat = null;
