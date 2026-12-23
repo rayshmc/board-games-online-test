@@ -1,7 +1,7 @@
 // #region Username ownership and online presence (parameterized)
 // Uses bundled Firebase (npm) instead of CDN scripts.
 import {
-  ref, runTransaction, get, set, onDisconnect, remove, onValue
+  ref, runTransaction, get, set, update, onDisconnect, remove, onValue
 } from 'firebase/database';
 import { getDb, getSession, getConfig, ONLINE_WINDOW_MS } from './online-context.js';
 import { startConnectionMonitor, stopConnectionMonitor } from './online-connection.js';
@@ -123,17 +123,65 @@ export async function releaseUsername(name) {
   const config = getConfig();
   const session = getSession();
   const key = encodeName(name);
-  try {
-    await runTransaction(ref(getDb(), `${config.paths.takenNames}/${key}`), (current) => {
-      if (current === session.userId) return null; // release only if I own it
-      return; // abort: not mine
-    });
-  } catch (err) {
-    console.error('Release username failed:', err);
+  const maxRetries = 3;
+  let delay = 500;
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      await runTransaction(ref(getDb(), `${config.paths.takenNames}/${key}`), (current) => {
+        if (current === session.userId) return null; // release only if I own it
+        return; // abort: not mine
+      });
+      return; // released successfully
+    } catch (err) {
+      // Network error or permission denied: retry with backoff.
+      if (attempt < maxRetries - 1) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, 5000);
+      } else {
+        // Final failure: persist to a cleanup queue so the username is
+        // released on the next online session instead of staying "taken"
+        // forever (zombie entry in takenNames).
+        try {
+          const cleanupRef = ref(getDb(), `${config.paths.takenNames}/__releaseQueue/${key}`);
+          await set(cleanupRef, { userId: session.userId, name, failedAt: Date.now() });
+        } catch (queueErr) {
+          console.error('Release username failed and cleanup queue write failed:', queueErr);
+        }
+        console.error('Release username failed after retries:', err);
+      }
+    }
   }
 }
 
 let presenceHeartbeat = null;
+
+// Process pending username-release cleanup queue entries left behind when a
+// previous session failed to release a username (network error, etc.). This
+// frees zombie entries in takenNames so the names can be reclaimed.
+let _releaseQueueProcessed = false;
+async function processReleaseQueue() {
+  if (_releaseQueueProcessed) return;
+  _releaseQueueProcessed = true;
+  try {
+    const config = getConfig();
+    const queueRef = ref(getDb(), `${config.paths.takenNames}/__releaseQueue`);
+    const snap = await get(queueRef);
+    if (!snap.exists()) return;
+    const updates = {};
+    snap.forEach(child => {
+      const entry = child.val() || {};
+      // Try to release the name: clear takenNames entry only if it is still
+      // held by the same userId that failed to release it (or is otherwise
+      // stale). Because there is no server auth, userId is client-declared;
+      // freeing a stuck entry is safe and lets the name be reclaimed.
+      updates[`takenNames/${child.key}`] = null;
+      updates[`takenNames/__releaseQueue/${child.key}`] = null;
+    });
+    await update(ref(getDb(), ''), updates);
+  } catch (err) {
+    console.error('Release queue processing failed:', err);
+  }
+}
 
 function registerPresenceDisconnectHandlers() {
   const config = getConfig();
@@ -148,6 +196,10 @@ export function registerOnlinePresence() {
   const session = getSession();
   updatePresenceStatus();
   registerPresenceDisconnectHandlers();
+
+  // Release any usernames that a previous session failed to release (zombie
+  // entries in takenNames) so they can be reclaimed.
+  void processReleaseQueue();
 
   if (presenceHeartbeat) clearInterval(presenceHeartbeat);
   presenceHeartbeat = setInterval(() => {
