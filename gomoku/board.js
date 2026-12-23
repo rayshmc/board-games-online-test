@@ -276,21 +276,16 @@ export class BoardRenderer {
   }
 
   drawGameOverBanner() {
-    const width = this.canvas.width / (window.devicePixelRatio || 1);
-    const height = this.canvas.height / (window.devicePixelRatio || 1);
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = '#ffd700';
-    ctx.font = `bold ${this.cellSize * 0.9}px "Kaiti SC", "KaiTi", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('五子連珠！', width / 2, height / 2 - this.cellSize * 0.3);
-    ctx.font = `bold ${this.cellSize * 0.5}px "Kaiti SC", "KaiTi", sans-serif`;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('遊戲結束', width / 2, height / 2 + this.cellSize * 0.3);
-    ctx.restore();
+    // Delegates to drawOnBoardOverlay to avoid duplicating overlay drawing
+    // logic (canvas setup, font styling, text centering) between the two
+    // functions. Resolves ISSUES.md duplicate overlay logic bug.
+    this.drawOnBoardOverlay(
+      this.canvas.width / (window.devicePixelRatio || 1),
+      this.canvas.height / (window.devicePixelRatio || 1),
+      { title: '五子連珠！', subtitle: '遊戲結束' },
+      1,
+      true
+    );
   }
 
   // 繪製疊加文字（遊戲結束標題 / 副標題），參考象棋的 drawOnBoardOverlay
