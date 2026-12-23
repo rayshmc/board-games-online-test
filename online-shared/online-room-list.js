@@ -180,34 +180,18 @@ export function createRoomListModule(config) {
     const session = getSession();
     let newRoomRef;
     try {
-      const roomsRef = ref(getDb(), paths.rooms);
-      const snapshot = await get(roomsRef);
-      let myRoomCount = 0;
-      let maxTableNum = 0;
-
-      if (snapshot.exists()) {
-        snapshot.forEach(child => {
-          const room = child.val();
-          if (!roomBelongsToGame(room, gamePrefix)) return;
-          if (room.hostId === session.userId) {
-            myRoomCount++;
-          }
-          const match = room.roomName && room.roomName.match(/#(\d+)/);
-          if (match) {
-            const num = parseInt(match[1], 10);
-            if (num > maxTableNum) maxTableNum = num;
-          }
-        });
-      }
-
-      if (myRoomCount >= 2) {
-        alert('您同時只能建立最多 2 張對局桌！');
-        return;
-      }
-
-      const nextTableNum = maxTableNum + 1;
+      // Atomically allocate the next table number using a Firebase transaction.
+      // This prevents race conditions where two clients simultaneously read the
+      // same maxTableNum and create rooms with duplicate table number suffixes.
+      const counterRef = ref(getDb(), `${paths.rooms}/_tableCounter`);
+      const counterResult = await runTransaction(counterRef, (current) => {
+        return (current || 0) + 1;
+      });
+      const nextTableNum = counterResult.snapshot.val();
       const tableNumberStr = String(nextTableNum).padStart(3, '0');
-      newRoomRef = push(roomsRef);
+
+      const roomsRef = ref(getDb(), paths.rooms);
+      const newRoomRef = push(roomsRef);
       session.roomId = newRoomRef.key;
 
       await set(newRoomRef, {
