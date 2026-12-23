@@ -7,7 +7,7 @@
 
 import { getDatabase, ref, set, update, remove, get, onValue, runTransaction } from 'firebase/database';
 import { getDb, getSession, getConfig } from './online-context.js';
-import { normalizeBoard, normalizeHistory, normalizeMoves } from './firebase-normalizers.js';
+import { normalizeBoard, normalizeHistory, normalizeMoves, normalizeDouDizhuState } from './firebase-normalizers.js';
 import { showToast } from '../chinese-chess/toast.js'; // Shared toast (both games use same UI)
 import { createChatWidgets } from './chat.js';
 import {
@@ -379,6 +379,13 @@ export function createOnlineGameBase(config) {
           this.moveCount = remote.moveCount || 0;
           this._stateHistory = normalizeHistory(remote.history);
           this.moves = normalizeMoves(remote.moves);
+          // Restore Dou Dizhu-specific state (hands, bottomCards, phase, etc.)
+          // if the remote payload contains it. normalizeDouDizhuState rebuilds
+          // Firebase sparse objects back into proper card arrays so card
+          // objects keep their structure across a Firebase round-trip.
+          if (remote.hands || remote.bottomCards || remote.phase !== undefined) {
+            /** @type {any} */ (this).restoreState(normalizeDouDizhuState(remote));
+          }
           this._syncVersion = Math.max(
             Number(reconciled.version) || 0,
             Number(state.stateVersion) || 0,
@@ -395,13 +402,19 @@ export function createOnlineGameBase(config) {
         } else if (!this.stateWritten) {
           if (this.role === seatLabels.PLAYER_1 || this.role === 'host') {
             this.stateWritten = true;
+            // Include Dou Dizhu-specific state (hands, bottomCards, phase, etc.)
+            // so the initial state write isn't empty for card games.
+            const initialState = /** @type {any} */ (this).getSerializableState 
+              ? /** @type {any} */ (this).getSerializableState() 
+              : { board: this.board, turn: this.turn };
             set(gameStateRef, {
-              board: this.board,
-              turn: this.turn,
+              board: initialState.board ?? this.board,
+              turn: initialState.turn ?? this.turn,
               lastMove: null,
               moveCount: 0,
               history: [],
-              moves: []
+              moves: [],
+              ...initialState
             }).catch(err => console.error('Initialize online board failed:', err));
           }
         }
@@ -551,6 +564,10 @@ export function createOnlineGameBase(config) {
             this.moveCount = remote.moveCount || 0;
             this._stateHistory = normalizeHistory(remote.history);
             this.moves = normalizeMoves(remote.moves);
+            // Restore Dou Dizhu-specific state (hands, bottomCards, phase, etc.)
+            if (remote.hands || remote.bottomCards || remote.phase !== undefined) {
+              /** @type {any} */ (this).restoreState(normalizeDouDizhuState(remote));
+            }
             this.selected = null;
 
             const retryVersion = protocol.getStateVersion(this);
@@ -587,6 +604,10 @@ export function createOnlineGameBase(config) {
                   this.moveCount = remote.moveCount || 0;
                   this._stateHistory = normalizeHistory(remote.history);
                   this.moves = normalizeMoves(remote.moves);
+                  // Restore Dou Dizhu-specific state (hands, bottomCards, phase, etc.)
+                  if (remote.hands || remote.bottomCards || remote.phase !== undefined) {
+                    /** @type {any} */ (this).restoreState(normalizeDouDizhuState(remote));
+                  }
                   this._syncVersion = Math.max(
                     Number(reconciled.version) || 0,
                     Number(remoteState.stateVersion) || 0,
