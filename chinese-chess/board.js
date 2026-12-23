@@ -145,10 +145,24 @@ export class BoardRenderer {
     this.lastOpts = { selected, lastMove, checkingKingPos, overlayText, overlayAlpha, isGameOver, isFlipped };
 
     const dpr = window.devicePixelRatio || 1;
-    const width = this.canvas.width / dpr;
-    const height = this.canvas.height / dpr;
+    let width = this.canvas.width / dpr;
+    let height = this.canvas.height / dpr;
 
-    if (!width || !height) return; // not laid out yet
+    // Always paint to a valid backing size. A zero-size canvas (e.g. before the
+    // first layout, after a view show/hide, or during an iPad resize/layout
+    // shift) previously made draw() bail out here and left the board blank /
+    // black. Establish a size via resize() so the board always repaints instead
+    // of silently going blank. This guard prevents regressions where future
+    // edits re-introduce an early "return" on a zero-size canvas.
+    // CODE GUARD: draw() must never silently skip painting on a sized canvas;
+    // if this trips, restore the resize()-then-paint path to prevent the
+    // blank-board regression (board starts blank / edge-click flash).
+    if (!width || !height) {
+      this.resize();
+      width = this.canvas.width / dpr;
+      height = this.canvas.height / dpr;
+    }
+    if (!width || !height) return; // last resort: nothing to paint to
 
     this.ctx.clearRect(0, 0, width, height);
     this.drawGrid(isFlipped);

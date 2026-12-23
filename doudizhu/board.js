@@ -100,6 +100,10 @@ export class CardRenderer {
     
     this.resize();
     this.bindEvents();
+    // Paint the board immediately so it never starts blank (even if
+    // GameBase.init()'s deferred first frame races a layout shift that
+    // zeroes the canvas size). render() is idempotent and safe to call here.
+    this.render();
   }
   
   /**
@@ -107,13 +111,33 @@ export class CardRenderer {
    */
   resize() {
     const rect = this.canvas.getBoundingClientRect();
-    this.canvas.width = rect.width * this.dpr;
-    this.canvas.height = rect.height * this.dpr;
-    this.canvas.style.width = `${rect.width}px`;
-    this.canvas.style.height = `${rect.height}px`;
-    this.ctx.scale(this.dpr, this.dpr);
-    this.width = rect.width;
-    this.height = rect.height;
+    let width = rect.width || 0;
+    let height = rect.height || 0;
+
+    // Fallbacks so the canvas is never left 0x0 (which would clear the bitmap
+    // and leave the board blank until the next interaction). Matches the
+    // fallback pattern used by the Gomoku / Chinese Chess renderers.
+    if (!width && this.canvas.clientWidth) width = this.canvas.clientWidth;
+    if (!height && this.canvas.clientHeight) height = this.canvas.clientHeight;
+    const parent = this.canvas.parentElement;
+    if (!width && parent) width = parent.getBoundingClientRect().width || 0;
+    if (!height && parent) height = parent.getBoundingClientRect().height || 0;
+    if (!width) width = 360;
+    if (!height) height = 360;
+
+    const dpr = this.dpr || 1;
+
+    // Reset any previous transform before applying DPR scale, otherwise
+    // repeated resize() calls (constructor + GameBase.init + window resize)
+    // compound the scale.
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.canvas.width = Math.round(width * dpr);
+    this.canvas.height = Math.round(height * dpr);
+    this.canvas.style.width = `${width}px`;
+    this.canvas.style.height = `${height}px`;
+    this.ctx.scale(dpr, dpr);
+    this.width = width;
+    this.height = height;
   }
   
   /**

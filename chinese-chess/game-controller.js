@@ -41,6 +41,11 @@ export class GameController extends GameBase {
     this.moveCount50 = 0;
     this.drawMoveLimit50 = 100; // 50 moves each side = 100 half-moves
 
+    // Render-call guard counter: handleClick must always leave the board
+    // rendered after resize() clears the canvas bitmap (prevents blank board
+    // / edge-click flash). Incremented in render().
+    this._renderCallCount = 0;
+
     this.init();
     this.recordPosition(); // Record initial position
   }
@@ -140,13 +145,30 @@ export class GameController extends GameBase {
 
     this.renderer.resize();
 
+    // After resize() clears the canvas bitmap, handleClick MUST leave the
+    // board rendered. Track render calls so any early-return path that skips
+    // repainting is caught (board starts blank / edge-click flash).
+    const renderCallsBefore = this._renderCallCount;
+
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
     const isFlipped = this.autoFlipEnabled && (this.turn === BLACK);
     const cell = this.renderer.getCellFromPoint(x, y, isFlipped);
-    if (!cell) return;
+    if (!cell) {
+      // Click outside the board (board edge): resize() cleared the canvas
+      // bitmap, so re-render to repaint the board and avoid a blank screen.
+      // CODE GUARD: this.render() MUST NOT be removed — without it, clicking
+      // outside the board leaves a blank/black canvas until the next render.
+      this.render();
+      if (this._renderCallCount <= renderCallsBefore) {
+        throw new Error(
+          'Chinese Chess CODE GUARD: edge-click handleClick exited without rendering the board'
+        );
+      }
+      return;
+    }
 
     const { row, col } = cell;
     const piece = this.board[row][col];
@@ -159,6 +181,12 @@ export class GameController extends GameBase {
         this.selected = { row, col };
       } else if (isValidMoveStrict(this.board, this.selected.row, this.selected.col, row, col, this.turn)) {
         this.makeMove(this.selected, { row, col });
+        // makeMove() renders internally; guard that a render happened.
+        if (this._renderCallCount <= renderCallsBefore) {
+          throw new Error(
+            'Chinese Chess CODE GUARD: makeMove handleClick path exited without rendering the board'
+          );
+        }
         return;
       }
     } else if (piece && piece.startsWith(activeColor)) {
@@ -166,6 +194,15 @@ export class GameController extends GameBase {
     }
 
     this.render();
+    // CODE GUARD: handleClick must always leave the board rendered after
+    // resize() cleared the canvas bitmap. If this trips, a path returned
+    // without repainting — restore the this.render() call to prevent the
+    // blank-board / edge-click flash regression.
+    if (this._renderCallCount <= renderCallsBefore) {
+      throw new Error(
+        'Chinese Chess CODE GUARD: handleClick exited without rendering the board'
+      );
+    }
   }
 
   makeMove(from, to) {
@@ -416,6 +453,7 @@ export class GameController extends GameBase {
   }
 
   render() {
+    this._renderCallCount = (this._renderCallCount || 0) + 1;
     this.renderer.resize();
     const inCheck = isInCheck(this.board, this.turn);
     const kingPos = inCheck ? this.getKingPos(this.turn) : null;
