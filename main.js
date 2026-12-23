@@ -542,6 +542,11 @@ async function cleanupCurrentOnlineGame() {
   if (currentLobbyModule && typeof currentLobbyModule.resetLobbyListeners === 'function') {
     try { currentLobbyModule.resetLobbyListeners(); } catch (e) { logError(e, "cleanupCurrentOnlineGame: resetLobbyListeners"); }
   }
+  // Remove all modal button / shared listeners from the lobby module so they
+  // do not accumulate across game switches (memory leak + wrong-game handlers).
+  if (currentLobbyModule && typeof currentLobbyModule.destroy === 'function') {
+    try { currentLobbyModule.destroy(); } catch (e) { logError(e, "cleanupCurrentOnlineGame: destroyLobby"); }
+  }
   // Clear game-specific localStorage session
   if (currentOnlineGame) {
     try {
