@@ -74,13 +74,13 @@ export function moveToNotation(board, from, to) {
     dirWord = forward ? '進' : '退';
   }
 
-  // Trailing number: Xiangqi has no promotion, so the only piece-dependent
-  // rule is movement geometry — a move straight up/down a file reports the
-  // step count; every other move (horizontal or diagonal/knight) reports the
-  // destination file.
-  const isFileAdvance = dr !== 0 && dc === 0;
+  // Trailing number: Xiangqi notation rules:
+  // - Pure horizontal moves (dr === 0): start file + 平 + destination file
+  // - Any vertical movement (dr !== 0), including straight advances,
+  //   diagonal moves (elephant/advisor), and knight (horse) L-shaped moves:
+  //     start file + 進/退 + number of forward/backward steps.
   const toFile = fileNum(to.col, side);
-  const tail = digit(side, isFileAdvance ? Math.abs(dr) : toFile);
+  const tail = digit(side, dr !== 0 ? Math.abs(dr) : toFile);
 
   // Leading part: either "前馬" style (ambiguous file) or "炮二" style.
   const prefix = disambiguation(board, piece, from.row, from.col, side);
