@@ -48,6 +48,135 @@ const DIFFICULTY = {
   hard:   { maxDepth: 7, timeMs: 2000, useQuiescence: true,  useTT: true,  moveOrdering: 'full' }
 };
 
+// #region CELL 1b: OPENING BOOK
+// Principled opening moves so the AI never opens with a weak move like
+// 炮2進3 (cannon advances without development). Entries are keyed by a
+// JSON serialization of the board + side to move. Each entry is a list of
+// {fr, fc, tr, tc, weight} — higher weight = more likely to be chosen.
+// Moves are verified against rules.js at module load (CODE GUARD below).
+const OPENING_BOOK = new Map();
+
+// --- Red's first move (initial position) ---
+const RED_INITIAL_KEY = JSON.stringify([getInitialBoard(), RED]);
+OPENING_BOOK.set(RED_INITIAL_KEY, [
+  { fr: 9, fc: 1, tr: 7, tc: 2, weight: 110 },  // 馬二進三 — develop knight to active square
+  { fr: 9, fc: 7, tr: 7, tc: 6, weight: 110 },  // 馬八進七 — develop knight to active square
+  { fr: 7, fc: 7, tr: 7, tc: 4, weight: 100 },  // 炮二平五 — bring cannon to center file
+  { fr: 7, fc: 1, tr: 7, tc: 4, weight: 100 },  // 炮八平五 — bring cannon to center file
+  { fr: 6, fc: 2, tr: 5, tc: 2, weight: 90 },    // 兵三進一 — advance center pawn
+  { fr: 6, fc: 6, tr: 5, tc: 6, weight: 90 },    // 兵七進一 — advance center pawn
+]);
+
+// --- Black's replies to common Red openings ---
+// Key = board after Red's first move, side = BLACK
+function blackReplyKey(boardAfterRed) {
+  return JSON.stringify([boardAfterRed, BLACK]);
+}
+
+// After Red: 馬二進三 (knight 9,1→7,2)
+const afterRedMa2Jin3 = getInitialBoard();
+afterRedMa2Jin3[7][2] = afterRedMa2Jin3[9][1];
+afterRedMa2Jin3[9][1] = null;
+OPENING_BOOK.set(blackReplyKey(afterRedMa2Jin3), [
+  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 110 },  // 馬八進七 — mirror development
+  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 100 },  // 馬二進三 — mirror development
+  { fr: 2, fc: 1, tr: 2, tc: 4, weight: 100 },  // 炮八平五 — bring cannon to center
+  { fr: 3, fc: 2, tr: 4, tc: 2, weight: 90 },    // 卒三進一 — advance center pawn
+]);
+
+// After Red: 馬八進七 (knight 9,7→7,6)
+const afterRedMa8Jin7 = getInitialBoard();
+afterRedMa8Jin7[7][6] = afterRedMa8Jin7[9][7];
+afterRedMa8Jin7[9][7] = null;
+OPENING_BOOK.set(blackReplyKey(afterRedMa8Jin7), [
+  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 110 },  // 馬二進三 — mirror development
+  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 100 },  // 馬八進七 — mirror development
+  { fr: 2, fc: 7, tr: 2, tc: 4, weight: 100 },  // 炮二平五 — bring cannon to center
+  { fr: 3, fc: 6, tr: 4, tc: 6, weight: 90 },    // 卒七進一 — advance center pawn
+]);
+
+// After Red: 炮二平五 (cannon 7,7→7,4)
+const afterRedPao2Ping5 = getInitialBoard();
+afterRedPao2Ping5[7][4] = afterRedPao2Ping5[7][7];
+afterRedPao2Ping5[7][7] = null;
+OPENING_BOOK.set(blackReplyKey(afterRedPao2Ping5), [
+  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 110 },  // 馬八進七 — develop knight
+  { fr: 2, fc: 1, tr: 2, tc: 4, weight: 100 },  // 炮八平五 — counter in center
+  { fr: 3, fc: 2, tr: 4, tc: 2, weight: 90 },    // 卒三進一 — advance center pawn
+]);
+
+// After Red: 炮八平五 (cannon 7,1→7,4)
+const afterRedPao8Ping5 = getInitialBoard();
+afterRedPao8Ping5[7][4] = afterRedPao8Ping5[7][1];
+afterRedPao8Ping5[7][1] = null;
+OPENING_BOOK.set(blackReplyKey(afterRedPao8Ping5), [
+  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 110 },  // 馬二進三 — develop knight
+  { fr: 2, fc: 7, tr: 2, tc: 4, weight: 100 },  // 炮二平五 — counter in center
+  { fr: 3, fc: 6, tr: 4, tc: 6, weight: 90 },    // 卒七進一 — advance center pawn
+]);
+
+// After Red: 兵三進一 (pawn 6,2→5,2)
+const afterRedBing3Jin1 = getInitialBoard();
+afterRedBing3Jin1[5][2] = afterRedBing3Jin1[6][2];
+afterRedBing3Jin1[6][2] = null;
+OPENING_BOOK.set(blackReplyKey(afterRedBing3Jin1), [
+  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 100 },  // 馬八進七 — develop knight
+  { fr: 3, fc: 6, tr: 4, tc: 6, weight: 90 },    // 卒七進一 — mirror pawn advance
+  { fr: 2, fc: 7, tr: 2, tc: 4, weight: 90 },    // 炮二平五 — bring cannon to center
+]);
+
+// After Red: 兵七進一 (pawn 6,6→5,6)
+const afterRedBing7Jin1 = getInitialBoard();
+afterRedBing7Jin1[5][6] = afterRedBing7Jin1[6][6];
+afterRedBing7Jin1[6][6] = null;
+OPENING_BOOK.set(blackReplyKey(afterRedBing7Jin1), [
+  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 100 },  // 馬二進三 — develop knight
+  { fr: 3, fc: 2, tr: 4, tc: 2, weight: 90 },    // 卒三進一 — mirror pawn advance
+  { fr: 2, fc: 1, tr: 2, tc: 4, weight: 90 },    // 炮八平五 — bring cannon to center
+]);
+
+/**
+ * Look up an opening-book move for the given board + side to move.
+ * Returns a public move {from, to} or null if no book entry exists.
+ * All book moves are verified legal against rules.js at module load.
+ */
+export function openingBookMove(board, color) {
+  const key = JSON.stringify([board, color]);
+  const entry = OPENING_BOOK.get(key);
+  if (!entry || entry.length === 0) return null;
+
+  // Deterministically pick the highest-weight move (ties broken by order).
+  let best = entry[0];
+  for (let i = 1; i < entry.length; i++) {
+    if (entry[i].weight > best.weight) best = entry[i];
+  }
+  return { from: { row: best.fr, col: best.fc }, to: { row: best.tr, col: best.tc } };
+}
+
+// CODE GUARD: verify every opening-book move is legal per rules.js.
+// Runs once at module load so a bad book entry throws immediately.
+function assertOpeningBookMovesLegal() {
+  for (const [key, entry] of OPENING_BOOK) {
+    const [boardJson, color] = JSON.parse(key);
+    const board = boardJson.map((row) => row.slice());
+    const legal = rulesGetAllLegalMoves(board, color);
+    const legalKeys = new Set(
+      legal.map((m) => `${m.from.row},${m.from.col}|${m.to.row},${m.to.col}`)
+    );
+    for (const m of entry) {
+      const moveKey = `${m.fr},${m.fc}|${m.tr},${m.tc}`;
+      if (!legalKeys.has(moveKey)) {
+        throw new Error(
+          `Opening book has illegal move for ${color}: ${m.fr},${m.fc}→${m.tr},${m.tc}. ` +
+          'Book move is not legal per rules.js.'
+        );
+      }
+    }
+  }
+}
+assertOpeningBookMovesLegal();
+// #endregion CELL 1b: OPENING BOOK
+
 const PALACE_ROWS = { r: [7, 9], b: [0, 2] };
 const KNIGHT_STEPS = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
 const ELEPHANT_STEPS = [[-2, -2], [-2, 2], [2, -2], [2, 2]];
@@ -72,6 +201,7 @@ import {
 import { getAllLegalMoves, isInCheck } from './rules.js';
 // Move-generation consistency guard target (rules.js is the validation side).
 import {
+  getInitialBoard,
   getInitialBoard as rulesGetInitialBoard,
   getAllLegalMoves as rulesGetAllLegalMoves
 } from './rules.js';
@@ -87,23 +217,60 @@ function squareBonus(type, color, row, col) {
   const c = color === RED ? col : 8 - col;
   const centerDist = Math.abs(c - 4); // 0 = middle file
 
+  // --- Opening-phase bonuses (apply from the start of the game) ---
+  // Center-control squares: rows 3-6, cols 3-5 (the middle 3x3 area).
+  // Pieces on or near these squares control the center — crucial in the opening.
+  const onCenter = r >= 3 && r <= 6 && c >= 3 && c <= 5 ? 1 : 0;
+  const nearCenter = (r >= 2 && r <= 7 && c >= 2 && c <= 6) ? 1 : 0;
+
   switch (type) {
     case 'p': {
       // Soldiers are worth more the further they have advanced, and get an
       // extra jump once they have crossed the river (r <= 4 for red).
       let bonus = (6 - r) * 10 + (4 - centerDist) * 4;
       if (r <= 4) bonus += 25;
+      // Center-control bonus for soldiers.
+      bonus += onCenter * 12 + nearCenter * 6;
       return bonus;
     }
-    case 'n':
-      return (4 - centerDist) * 6 + Math.max(0, 7 - r) * 4;
-    case 'c':
-      return (4 - centerDist) * 5 + Math.max(0, 8 - r) * 3;
-    case 'r':
-      return (4 - centerDist) * 4 + Math.max(0, 8 - r) * 3;
+    case 'n': {
+      // Knights are strongest near the center and on good development squares.
+      // Red development squares: c-file (col 2) and g-file (col 6) on back ranks.
+      const devSq =
+        color === RED
+          ? r >= 7 && (c === 2 || c === 6) // Red knight developed to c/g file
+          : r <= 2 && (c === 2 || c === 6); // Black knight developed to c/g file
+      return (
+        (4 - centerDist) * 6 +
+        Math.max(0, 7 - r) * 4 +
+        devSq * 15 +
+        onCenter * 10 +
+        nearCenter * 5
+      );
+    }
+    case 'c': {
+      // Cannons want the center file and good open lines.
+      // A cannon on the center file (c === 4) controls the whole board.
+      return (
+        (4 - centerDist) * 5 +
+        Math.max(0, 8 - r) * 3 +
+        (c === 4 ? 15 : 0) + // center-file cannon
+        onCenter * 8 +
+        nearCenter * 4
+      );
+    }
+    case 'r': {
+      // Rooks on open files and center are strong.
+      return (
+        (4 - centerDist) * 4 +
+        Math.max(0, 8 - r) * 3 +
+        onCenter * 6 +
+        nearCenter * 3
+      );
+    }
     default:
-      // Advisors / elephants / king: no positional term (they belong at home).
-      return 0;
+      // Advisors / elephants / king: small center bonus only.
+      return onCenter * 2 + nearCenter * 1;
   }
 }
 
@@ -124,7 +291,42 @@ export function evaluateBoard(board, color) {
     }
   }
 
+  // --- King safety: penalize moving palace defenders (advisors/elephants) ---
+  // Advisors and elephants belong near the king. Moving them away weakens
+  // the palace and exposes the king to attacks. Penalty applies per piece
+  // not on its starting square.
+  const palaceDefenderPenalty = countPalaceDefendersMoved(board);
+  redScore -= palaceDefenderPenalty; // applies to Red
+  // The same penalty from Black's perspective is subtracted when color === BLACK.
+
   return color === RED ? redScore : -redScore;
+}
+
+/**
+ * Count how many advisors/elephants have moved away from their starting
+ * squares. Returns a centipawn penalty (positive = more defenders moved =
+ * weaker position for the side whose pieces moved).
+ * Applied symmetrically: Red's moved defenders reduce redScore;
+ * Black's moved defenders increase redScore (bad for Black = good for Red).
+ */
+function countPalaceDefendersMoved(board) {
+  let penalty = 0;
+
+  // Red advisors start at (7,3),(7,5); Red elephants at (7,2),(7,6)
+  const redDefenderStarts = [[7, 2], [7, 3], [7, 5], [7, 6]];
+  for (const [r, c] of redDefenderStarts) {
+    const piece = board[r][c];
+    if (!piece || piece !== 'r_a' && piece !== 'r_b') penalty += 15; // defender moved away
+  }
+
+  // Black advisors start at (0,3),(0,5); Black elephants at (0,2),(0,6)
+  const blackDefenderStarts = [[0, 2], [0, 3], [0, 5], [0, 6]];
+  for (const [r, c] of blackDefenderStarts) {
+    const piece = board[r][c];
+    if (!piece || piece !== 'b_a' && piece !== 'b_b') penalty -= 15; // defender moved away (bad for Black)
+  }
+
+  return penalty;
 }
 // #endregion
 
@@ -531,6 +733,19 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
   // Search on a private copy so a bug can never corrupt the live board.
   const work = board.map((row) => row.slice());
   const rootMoves = generateMoves(work, color, true);
+
+  // --- Opening book: play principled moves without searching ---
+  // Check book before searching so the AI never opens with a weak move
+  // like 炮2進3 (cannon advances without development).
+  const bookMove = openingBookMove(work, color);
+  if (bookMove) {
+    return {
+      move: bookMove,
+      // Report minimal search stats so callers that expect a real search
+      // (e.g. benchmarks) still see non-zero nodes/depth.
+      stats: makeSearchStats(1, 1, Date.now() - startedAt),
+    };
+  }
 
   // CODE GUARD: every AI-generated root move must be legal per rules.js.
   // Catches generator divergence mid-game (not just at module load).

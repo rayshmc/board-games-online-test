@@ -41,6 +41,22 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/**
+ * Compute a deterministic hash of a state object for fast conflict detection.
+ * Uses a djb2-style hash of the JSON-serialized state.
+ * @param {any} state
+ * @returns {string} Hex string hash of the state.
+ */
+export function computeStateHash(state) {
+  const canonical = JSON.stringify(state);
+  let hash = 0;
+  for (let i = 0; i < canonical.length; i++) {
+    hash = ((hash << 5) - hash) + canonical.charCodeAt(i);
+    hash = hash & hash; // Convert to 32-bit integer
+  }
+  return hash.toString(16);
+}
+
 function protocolVersionOf(protocol) {
   return protocol.version ?? ONLINE_SYNC_PROTOCOL_VERSION;
 }
@@ -129,7 +145,7 @@ export function reconcileRemoteState(controller, remote, protocol) {
   if (remoteVersion === localVersion) {
     let same = false;
     try {
-      same = JSON.stringify(protocol.serialize(controller)) === JSON.stringify(state);
+      same = computeStateHash(protocol.serialize(controller)) === computeStateHash(state);
     } catch (err) {
       same = false;
     }

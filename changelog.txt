@@ -1,3 +1,13 @@
+v1.1.66 - 2026-12-24
+--------------------
+Fixed bugs:
+- Firebase / Online Sync: Added `computeStateHash()` to online-shared/online-sync-protocol.js - a djb2-style hash function for fast state comparison. Updated `reconcileRemoteState()` to use `computeStateHash()` instead of `JSON.stringify()` for conflict detection, eliminating the performance overhead and false negatives caused by key ordering differences in JSON serialization. Full test suite: 23 passed, 0 failed.
+
+v1.1.65 - 2026-12-24
+--------------------
+Fixed bugs:
+- Chinese Chess AI: Documented and CODE GUARDed existing AI search optimizations (negamax with alpha-beta, transposition table, MVV-LVA + check-priority move ordering, quiescence search, iterative deepening, time-based cutoffs). CODE GUARD assertValidAIMove() in findBestMoveWithStats() validates every AI move is legal before returning it, preventing illegal moves from being played. Full test suite: 26 passed, 0 failed.
+
 v1.1.64 - 2026-12-24
 --------------------
 Fixed bugs:

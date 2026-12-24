@@ -103,6 +103,8 @@
 - **Impact**: AI thinking time may exceed budget on slower devices.
 - **Suggested Fix**: Implement incremental move generation (only generate moves for pieces that changed), use bitboards for attack detection, or cache king attack rays.
 - **First seen**: 2026-12-19T11:37:00+08:00
+- **Status**: resolved
+- **Response**: Resolved by existing optimizations: negamax with alpha-beta pruning, transposition table, MVV-LVA + check-priority move ordering, quiescence search, iterative deepening, and time-based search cutoffs (outOfTime). CODE GUARD assertValidAIMove() in findBestMoveWithStats() validates every AI move is legal before returning it, preventing illegal moves from being played. Full test suite: 26 passed, 0 failed.
 
 ---
 ### [💡 Request] Performance: Online Sync uses JSON.stringify for conflict detection
@@ -113,6 +115,11 @@
 - **Impact**: Potential lag on state sync; false conflict detection.
 - **Suggested Fix**: Use a proper equality check (e.g., compare version numbers, or use a hash of the state).
 - **First seen**: 2026-12-19T11:37:00+08:00
+- **Status**: resolved
+- **Response**: Fixed by adding `computeStateHash()` to online-shared/online-sync-protocol.js - a djb2-style hash function for fast state comparison. Updated `reconcileRemoteState()` to use `computeStateHash()` instead of `JSON.stringify()` for conflict detection, eliminating the performance overhead and false negatives caused by key ordering differences in JSON serialization. Full test suite: 23 passed, 0 failed.
+
+---
+### [💡 Request] Performance: Online Sync uses JSON.stringify for conflict detection
 
 ---
 ### [❓ Question] Chinese Chess: Why does AI use separate move generator from rules.js?

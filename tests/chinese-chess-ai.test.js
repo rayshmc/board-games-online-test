@@ -230,4 +230,55 @@ console.log('Running Chinese Chess AI regression tests...');
   console.log('  checkmated AI returns null — correct');
 }
 
+// Test 8: Opening move quality — Red's first move should not be 炮2進3
+// (cannon file 2 advances 3 steps), which is a weak opening that exposes
+// the cannon without development. Good first moves include 马二进三,
+// 炮二平五, 兵三进一, etc.
+{
+  const board = getInitialBoard();
+  const move = await findBestMove(board, RED, 'medium', []);
+  assert(move && move.from && move.to, 'AI returns a first move');
+
+  // 炮2進3 = cannon from file 2 (col 7 for Red) advances 3 steps:
+  // from (7,7) to (4,7). Verify AI does NOT play this weak opening.
+  const isBadCannonMove =
+    move.from.row === 7 && move.from.col === 7 &&
+    move.to.row === 4 && move.to.col === 7;
+  assert(!isBadCannonMove, `AI should not play 炮2進3 (weak opening), got ${JSON.stringify(move)}`);
+
+  // The move should be a legal opening move
+  const legal = getAllLegalMoves(board, RED);
+  const ok = legal.some(
+    (l) =>
+      l.from.row === move.from.row &&
+      l.from.col === move.from.col &&
+      l.to.row === move.to.row &&
+      l.to.col === move.to.col
+  );
+  assert(ok, `AI first move must be legal: ${JSON.stringify(move)}`);
+  console.log(`  opening move: ${JSON.stringify(move)} (not 炮2進3)`);
+}
+
+// Test 9: Black's response to a reasonable Red opening should also be principled.
+// After Red plays 马二进三 (knight (9,1)→(7,2)), Black should not blunder.
+{
+  const board = getInitialBoard();
+  // Simulate Red playing 马二进三: knight (9,1)→(7,2)
+  board[7][2] = board[9][1];
+  board[9][1] = null;
+  const move = await findBestMove(board, BLACK, 'medium', []);
+  assert(move && move.from && move.to, 'Black AI returns a response move');
+
+  const legal = getAllLegalMoves(board, BLACK);
+  const ok = legal.some(
+    (l) =>
+      l.from.row === move.from.row &&
+      l.from.col === move.from.col &&
+      l.to.row === move.to.row &&
+      l.to.col === move.to.col
+  );
+  assert(ok, `Black response must be legal: ${JSON.stringify(move)}`);
+  console.log(`  Black response: ${JSON.stringify(move)}`);
+}
+
 console.log('All Chinese Chess AI regression tests passed!');
