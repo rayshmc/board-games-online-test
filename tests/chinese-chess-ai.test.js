@@ -1,0 +1,168 @@
+// tests/chinese-chess-ai.test.js
+// Regression tests for Chinese Chess AI (chinese-chess/ai.js).
+// Covers user feedback #3: AI too weak, misses killing moves, strange moves.
+
+import { findBestMove } from '../chinese-chess/ai.js';
+import {
+  getInitialBoard,
+  getAllLegalMoves,
+  RED,
+  BLACK,
+  isInCheck
+} from '../chinese-chess/rules.js';
+
+function assert(condition, message) {
+  if (!condition) throw new Error(`Assertion failed: ${message}`);
+}
+
+console.log('Running Chinese Chess AI regression tests...');
+
+// Test 1: The AI must never return an illegal move (rules.js legality).
+// CODE GUARD: if this throws, the AI move generator diverged from rules.js.
+{
+  const board = getInitialBoard();
+  const move = await findBestMove(board, RED, 'easy', []);
+  assert(move && move.from && move.to, 'AI returns a move');
+  const legal = getAllLegalMoves(board, RED);
+  const ok = legal.some(
+    (m) =>
+      m.from.row === move.from.row &&
+      m.from.col === move.from.col &&
+      m.to.row === move.to.row &&
+      m.to.col === move.to.col
+  );
+  assert(ok, `AI returned an illegal move: ${JSON.stringify(move)}`);
+}
+
+// Test 2: The AI's move must remain legal on a complex tactical midgame board
+// (exercises the CODE GUARD beyond the opening position).
+{
+  const board = [
+    ['b_r', 'b_n', 'b_b', 'b_a', 'b_k', 'b_a', 'b_b', 'b_n', 'b_r'],
+    [ null,  null,  null,  null,  null,  null,  null,  null,  null ],
+    [ null, 'b_c',  null,  null,  null,  null,  null, 'b_c',  null ],
+    ['b_p',  null, 'b_p',  null, 'b_p',  null, 'b_p',  null, 'b_p'],
+    [ null,  null,  null,  null,  null,  null,  null,  null,  null ],
+    [ null,  null,  null,  null,  null,  null,  null,  null,  null ],
+    ['r_p',  null, 'r_p',  null, 'r_p',  null, 'r_p',  null, 'r_p'],
+    [ null, 'r_c',  null,  null,  null,  null,  null, 'r_c',  null ],
+    [ null,  null,  null,  null,  null,  null,  null,  null,  null ],
+    ['r_r', 'r_n', 'r_b', 'r_a', 'r_k', 'r_a', 'r_b', 'r_n', 'r_r']
+  ];
+  // Advance a few plies to reach a tactical midgame-like state.
+  board[3][0] = null; board[5][0] = 'r_p';   // red pawn crosses river
+  board[2][1] = null; board[4][1] = 'b_c';   // black cannon advances
+  board[1][4] = 'r_r';   // red rook to centre file
+  board[3][4] = null;
+  const move = await findBestMove(board, RED, 'medium', []);
+  assert(move && move.from && move.to, 'AI returns a move');
+  const legal = getAllLegalMoves(board, RED);
+  const ok = legal.some(
+    (l) =>
+      l.from.row === move.from.row &&
+      l.from.col === move.from.col &&
+      l.to.row === move.to.row &&
+      l.to.col === move.to.col
+  );
+  assert(ok, `AI returned an illegal move: ${JSON.stringify(move)}`);
+}
+
+// Test 3: Checkmate detection — isInCheck + getAllLegalMoves must agree.
+// A king in check with no legal escape is checkmate; the controller relies on
+// this to show the "絕殺！" / checkmate overlay in PvE.
+{
+  // Black king at (0,4), red rook at (2,4) gives check down the open file.
+  const board = [
+    [null, null, null, null, 'b_k', null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, 'r_r', null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    ['r_r', 'r_n', 'r_b', 'r_a', 'r_k', 'r_a', 'r_b', 'r_n', 'r_r'],
+  ];
+
+  assert(isInCheck(board, BLACK), 'black king should be in check from red rook');
+  const blackMoves = getAllLegalMoves(board, BLACK);
+  assert(blackMoves.length > 0, 'king should have legal escape moves (not checkmate yet)');
+  // Every legal move must resolve the check (king not in check after the move).
+  for (const m of blackMoves) {
+    const temp = board.map((row) => row.slice());
+    temp[m.to.row][m.to.col] = temp[m.from.row][m.from.col];
+    temp[m.from.row][m.from.col] = null;
+    assert(!isInCheck(temp, BLACK), `move ${JSON.stringify(m)} must resolve check`);
+  }
+  console.log('  checkmate detection: legal escape moves found and validated');
+}
+
+// Test 4: Easy-mode AI must not hang a piece for free when a safe alternative exists.
+// Red rook at (7,4) is en prise to black cannon at (0,4) with screen at (3,4).
+// Red king at (7,0) — NOT on column 4 — so moving the rook off the file is legal
+// and saves it. AI must move or defend the rook, not abandon it.
+{
+  const board = [
+    [null, null, null, null, 'b_c', null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, 'b_a', null, null, null, null], // screen for cannon
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, 'r_r', null, null, null, null], // red rook en prise
+    [null, null, null, null, null, null, null, null, null],
+    ['r_r', 'r_n', 'r_b', 'r_a', null, 'r_a', 'r_b', 'r_n', 'r_r'], // king at (7,0), NOT on col 4
+  ];
+  const move = await findBestMove(board, RED, 'easy', []);
+  assert(move && move.from && move.to, 'easy AI returns a move');
+  const legal = getAllLegalMoves(board, RED);
+  const ok = legal.some(
+    (l) =>
+      l.from.row === move.from.row &&
+      l.from.col === move.from.col &&
+      l.to.row === move.to.row &&
+      l.to.col === move.to.col
+  );
+  assert(ok, `easy AI returned an illegal move: ${JSON.stringify(move)}`);
+
+  // The move must not leave the rook at (7,4) en prise to the cannon capture.
+  const temp = board.map((row) => row.slice());
+  temp[move.to.row][move.to.col] = temp[move.from.row][move.from.col];
+  temp[move.from.row][move.from.col] = null;
+  const blackCaptures = getAllLegalMoves(temp, BLACK);
+  const canCaptureRook = blackCaptures.some(
+    (m) => temp[m.to.row][m.to.col] === 'r_r' && m.to.row === 7 && m.to.col === 4
+  );
+  assert(!canCaptureRook, `easy AI must not leave rook at (7,4) en prise for free`);
+  console.log(`  easy AI safe move: ${move.from.row},${move.from.col} → ${move.to.row},${move.to.col}`);
+}
+
+// Test 5: Easy-mode AI must find an obvious material-winning capture.
+// Red cannon at (2,2) can capture black rook at (2,5) using screen at (2,3).
+{
+  const board = [
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, 'r_c', null, 'b_r', null, null, null, null], // r_c at (2,2), b_r at (2,4)
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    ['r_r', 'r_n', 'r_b', 'r_a', 'r_k', 'r_a', 'r_b', 'r_n', 'r_r'],
+  ];
+  // Set up a screen between cannon and rook so the cannon can capture.
+  board[2][3] = 'b_a'; // screen at (2,3) allows cannon at (2,2) to capture rook at (2,4)
+  const move = await findBestMove(board, RED, 'easy', []);
+  assert(move && move.from && move.to, 'easy AI returns a move');
+  // The AI should capture the rook with the cannon: (2,2) → (2,4)
+  const capturesRook =
+    move.from.row === 2 && move.from.col === 2 && move.to.row === 2 && move.to.col === 4;
+  assert(capturesRook, `easy AI should capture the rook with cannon: got ${JSON.stringify(move)}`);
+  console.log('  easy AI tactic: cannon captures rook — correct');
+}
+
+console.log('All Chinese Chess AI regression tests passed!');

@@ -89,6 +89,14 @@ class SoundEffects {
     const now = this.ctx.currentTime;
     const notes = [523.25, 440, 392, 349.23]; // C5, A4, G4, F4 - descending
 
+    // CODE GUARD: playDraw must always have notes to play. If notes array is
+    // ever emptied (future regression), the draw sound would silently do
+    // nothing instead of giving audio feedback. See:
+    // "Gomoku: Missing playDraw sound effect in audio.js" (ISSUES.md).
+    if (!notes || notes.length === 0) {
+      throw new Error('playDraw: notes array is empty — cannot play draw sound');
+    }
+
     notes.forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();

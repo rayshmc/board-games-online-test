@@ -173,6 +173,16 @@ export async function createLobbyModule(config, { getSessionKey, getToastFn } = 
       createNewRoom();
     };
 
+    // Re-set the teardown hook each time the lobby is initialized, because
+    // main.js clears it after a game ends (onTeardown callback sets
+    // window[onlineTeardownHook] = null). The cached lobby module won't
+    // re-set it otherwise, leaving subsequent games without proper room
+    // cleanup on game end. See: Online Lobby: Teardown hook not re-set
+    // after game ends (ISSUES.md).
+    window[teardownOnlineGameHook] = () => {
+      if (session.roomId) handleLeaveRoom(true);
+    };
+
     setupRoomActionButtons();
   }
 

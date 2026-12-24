@@ -18,10 +18,19 @@ let _firebaseAuth = null;
 // throw a clear error if the modules are not ready — callers must call
 // await initFirebase() first (ISSUES.md: Firebase Shim lazy initialization
 // race condition).
+// Additionally, isFirebaseReady() can be checked at any time (no await needed)
+// to know whether Firebase modules successfully loaded — this fixes the issue
+// where ensureFirebaseModules().catch() only logged a warning, leaving callers
+// with no way to detect Firebase initialization failure (ISSUES.md:
+// "Uncaught error in ensureFirebaseModules leaves shims broken").
 let _initPromise = null;
+let _firebaseReady = false;
 
 async function ensureFirebaseModules() {
-  if (_firebaseApp && _firebaseDatabase && _firebaseAuth) return;
+  if (_firebaseApp && _firebaseDatabase && _firebaseAuth) {
+    _firebaseReady = true;
+    return;
+  }
   if (_initPromise) return _initPromise;
 
   // Dynamic import of modular Firebase SDK
@@ -34,6 +43,7 @@ async function ensureFirebaseModules() {
     _firebaseApp = appMod;
     _firebaseDatabase = dbMod;
     _firebaseAuth = authMod;
+    _firebaseReady = true;
   })();
 
   return _initPromise;
@@ -44,8 +54,15 @@ async function ensureFirebaseModules() {
 export async function initFirebase() {
   await ensureFirebaseModules();
   if (!_firebaseApp || !_firebaseDatabase || !_firebaseAuth) {
+    _firebaseReady = false;
     throw new Error('Firebase shim: modules failed to load');
   }
+  _firebaseReady = true;
+}
+
+/** Returns true if Firebase modules have successfully loaded. */
+export function isFirebaseReady() {
+  return _firebaseReady;
 }
 
 function getFirebaseApp() {
@@ -129,6 +146,7 @@ export const firebaseAuth = {
 // Initialize Firebase modules when shim loads
 ensureFirebaseModules().catch(err => {
   console.warn('[firebase-shim] Failed to initialize Firebase modules:', err);
+  _firebaseReady = false;
 });
 
 // For backward compatibility: assign to globalThis

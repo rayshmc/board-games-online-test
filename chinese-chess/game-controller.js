@@ -15,6 +15,7 @@ export class GameController extends GameBase {
     this.canvas = document.getElementById(this.getCanvasId());
     this.renderer = this.createRenderer(this.canvas);
     this.turnIndicator = document.getElementById(this.getTurnIndicatorId());
+    this.turnIndicatorSub = document.getElementById('turn-indicator-sub');
 
     this.board = getInitialBoard();
     this.turn = RED;
@@ -394,22 +395,31 @@ export class GameController extends GameBase {
     if (customMsg) {
       this.turnIndicator.textContent = customMsg;
       this.turnIndicator.className = type === 'check' ? 'turn check' : 'turn winner';
+      this.turnIndicatorSub.textContent = '';
       return;
     }
 
     if (this.isPvE()) {
       const aiTurn = this._aiThinking || this.turn === this.aiColor;
       this.turnIndicator.className = this.turn === RED ? 'turn red' : 'turn black';
-      this.turnIndicator.textContent = aiTurn ? 'AI 思考中…' : '輪到你了';
+      if (aiTurn) {
+        this.turnIndicator.textContent = '電腦思考中…';
+        this.turnIndicatorSub.textContent = '(電腦正在計算走法，請稍候)';
+      } else {
+        this.turnIndicator.textContent = '輪到你了';
+        this.turnIndicatorSub.textContent = '(請選擇您要移動的棋子)';
+      }
       return;
     }
 
     if (this.turn === RED) {
       this.turnIndicator.className = 'turn red';
-      this.turnIndicator.textContent = "紅方走棋";
+      this.turnIndicator.textContent = '紅方走棋';
+      this.turnIndicatorSub.textContent = '(紅方請移動棋子)';
     } else {
       this.turnIndicator.className = 'turn black';
-      this.turnIndicator.textContent = "黑方走棋";
+      this.turnIndicator.textContent = '黑方走棋';
+      this.turnIndicatorSub.textContent = '(黑方請移動棋子)';
     }
   }
 

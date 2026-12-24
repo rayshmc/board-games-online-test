@@ -17,6 +17,21 @@ import {
 } from './online-shared/online-admin.js';
 import { initOnlineContext, getDb } from './online-shared/online-context.js';
 import { ref, onChildAdded, remove as fbRemove } from 'firebase/database';
+// CODE GUARD: GameRegistry and error boundary must exist as source files, not
+// just bundled artifacts. See ISSUES.md "Missing Source Files: GameRegistry and
+// ErrorBoundary imported but not in source tree". If these imports ever fail,
+// the module will not load — this guard documents the requirement and catches
+// any future regression where these are replaced with non-callable values.
+if (typeof GameRegistry !== 'function') {
+  throw new Error('GameRegistry import failed: shared/game-registry.js is missing or invalid');
+}
+if (typeof withGameErrorBoundary !== 'function') {
+  throw new Error('withGameErrorBoundary import failed: shared/error-boundary.js is missing or invalid');
+}
+if (typeof installGlobalErrorHandlers !== 'function') {
+  throw new Error('installGlobalErrorHandlers import failed: shared/error-boundary.js is missing or invalid');
+}
+
 /**
  * Centralized error logging utility.
  * Replaces silent catch blocks with proper error reporting.

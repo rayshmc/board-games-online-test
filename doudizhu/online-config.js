@@ -96,6 +96,37 @@ export const ONLINE_CONFIG = {
     // Check if game ended after a move
     if (controller.isGameOver) return;
     
+    // CODE GUARD: Bidding phase end must be detected here so remote clients
+    // can transition from bidding to playing when synced state arrives.
+    // See ISSUES.md: "Dou Dizhu: Online game doesn't sync bidding phase correctly".
+    if (controller.phase === 'bidding') {
+      const result = checkBiddingEnd(controller.bidHistory);
+      if (result.ended) {
+        if (result.winnerIndex === null) {
+          // Misdeal - all passed
+          controller.phase = 'ended';
+          controller.isGameOver = true;
+          controller.onTerminal({ winnerColor: null, winner: '廢牌', reason: 'misdeal' });
+          return;
+        }
+        // Someone won the bid
+        controller.landlordIndex = result.winnerIndex;
+        controller.currentBid = result.bid;
+        // Give bottom cards to landlord
+        if (controller.hands && controller.bottomCards) {
+          controller.hands[controller.landlordIndex].push(...controller.bottomCards);
+          controller.hands[controller.landlordIndex].sort((a, b) => RANK_VALUE[a.rank] - RANK_VALUE[b.rank]);
+        }
+        // Landlord leads first
+        controller.phase = 'playing';
+        controller.currentPlayer = controller.landlordIndex;
+        controller.updateRendererState();
+        controller.updateStatus();
+        controller.render();
+        return;
+      }
+    }
+    
     // Check if current player has no cards (win)
     if (controller.hands && controller.hands[controller.currentPlayer] && controller.hands[controller.currentPlayer].length === 0) {
       const landlordWon = controller.currentPlayer === controller.landlordIndex;

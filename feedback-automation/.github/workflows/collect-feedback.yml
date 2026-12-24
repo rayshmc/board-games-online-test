@@ -1,0 +1,31 @@
+name: Collect & Classify Feedback
+
+on:
+  schedule:
+    - cron: "0 * * * *"  # Hourly
+  workflow_dispatch:
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          cd feedback-automation/backend
+          pip install -r requirements.txt
+
+      - name: Run feedback collector
+        env:
+          WEBAPP_URL: ${{ secrets.WEBAPP_URL }}
+          WEBAPP_SECRET: ${{ secrets.WEBAPP_SECRET }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          cd feedback-automation/backend
+          python feedback_collector.py

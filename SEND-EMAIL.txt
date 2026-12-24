@@ -1,0 +1,16 @@
+# SEND-EMAIL.txt
+# Users who provided an email address and should receive an email reply back.
+#
+# Workflow (see STRUCTURES.md section 7.14):
+#   1. Read each [📝 Feedback] entry in ISSUES.md
+#   2. If the entry has an email address, add the user's email + feedback summary here
+#   3. Mark progress in this file after sending (append "[SENT] date")
+#   4. Remind yourself (or the user) in this file to send email notifications back
+#
+# Format:
+#   <email> — <question> — <summary>
+#   [SENT] YYYY-MM-DD — <note>
+#
+
+# s231072@skhcyss.edu.hk — Your First Feedback? 你的第一項意見反饋？ — 五子棋不让连六子，会黑屏 (Gomoku no six-in-a-row, black screen bug)
+# [SENT] 2026-12-23 — Gomoku black screen fix resolved: draw() now resizes a zero-size canvas before painting (fixes blank screen on initial render, view show/hide, iPad layout shift, and edge-click re-renders); six-in-a-row remains rejected for Black under Renju forbidden-move rules (verified by gomoku-rules.test.js overline test). CODE GUARD in gomoku/board.js draw() prevents regression to blank canvas.

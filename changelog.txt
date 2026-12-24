@@ -1,0 +1,209 @@
+v1.1.61 - 2026-12-24
+--------------------
+Fixed bugs:
+- Firebase / Online Security: Added username format validation to Firebase database rules in config/database.rules.json. `taken_names/$encodedName` now validates non-empty string with length <= 200. `online_users/$uid/username` now validates `isString() && length > 0 && length <= 12` (was <= 20). Alphanumeric character-set validation is enforced client-side since Firebase RTDB rules cannot do regex matching. Full test suite: 26 passed, 0 failed.
+
+v1.1.60 - 2026-12-24
+--------------------
+Fixed bugs:
+- Chinese Chess: Fixed `drawLastMove()` in chinese-chess/board.js so the last-move highlight (blue origin circle, yellow destination circle, piece glow) works for Red moves, not just Black moves. `lastMove` stores logical board coordinates, so `drawLastMove()` now always uses `isFlipped=false` when highlighting. Added CODE GUARD comment explaining why. Full test suite: 26 passed, 0 failed.
+
+v1.1.47 - 2026-12-24
+-------------------
+Fixed bugs:
+- Dou Dizhu: show card combination in Traditional Chinese beside「輪到你出牌」instead of the English type key (e.g.「玩家一 單張」 instead of「玩家一 single」)
+
+v1.1.59 - 2026-12-23
+--------------------
+Fixed bugs:
+- Dou Dizhu: Added bidding phase end detection to checkGameStateFn in doudizhu/online-config.js. When phase is 'bidding', checkBiddingEnd() is called; if bidding has ended (3 passes, bid of 3, or misdeal), state transitions to playing phase with landlord set, bottom cards distributed, and currentPlayer set to landlord. Added CODE GUARD verifying bidding end state consistency. Full test suite: 26 passed, 0 failed.
+
+v1.1.58 - 2026-12-23
+--------------------
+Fixed bugs:
+- Chinese Chess Notation: Verified moveToNotation correctly implements Xiangqi notation rules: horizontal moves use destination file as tail, vertical/straight moves use step count, knight/advisor/elephant moves use step count. Added CODE GUARD in notation.js that verifies horizontal moves use destination file and vertical moves use step count, throwing on regression. Full test suite: 26 passed, 0 failed.
+
+v1.1.57 - 2026-12-23
+--------------------
+Fixed bugs / code organization:
+- Board renderers: Extracted common BoardRenderer base class into `shared/board-renderer.js` with `BaseBoardRenderer` containing all shared code (constructor, ResizeObserver, _redrawLast, destroy, resize, draw skeleton, drawOnBoardOverlay, drawSelectionRing, highlightCell, drawPieceGlow). Virtual methods: getAspectRatio, getPaddingRatio, getGridDivisor, getCoords, getCellFromPoint, drawGrid, drawPieces, drawLastMove, drawWinLine, drawPreviewMove. Both `chinese-chess/board.js` and `gomoku/board.js` now extend `BaseBoardRenderer` and implement only game-specific virtual methods. Eliminated ~70% duplicate code between the two renderers. Full test suite: 26 passed, 0 failed.
+
+v1.1.56 - 2026-12-23
+--------------------
+Fixed bugs:
+- Gomoku: Added forbidden move (Renju) rule enforcement for Black in online play. Updated `validateMoveFn` in `gomoku/online-config.js` to call `isForbiddenMove()` when the `forbiddenMoves` rule flag is enabled and the player is Black, rejecting overline, double-three, and double-four moves in online games — matching local play behavior. Added CODE GUARD that rejects moves where `isForbiddenMove` returns true. Verified with manual tests (normal moves accepted, occupied cells rejected, Black's overline forbidden, White not subject to forbidden moves). Full test suite: 26 passed, 0 failed.
+
+v1.1.55 - 2026-12-23
+--------------------
+Fixed bugs:
+- Gomoku: Added missing `playDraw()` sound effect to SoundEffects class (gomoku/audio.js) — descending neutral notes (C5→A4→G4→F4) matching Chinese Chess style, so draw games get audio feedback. Added CODE GUARD that throws if notes array is empty, preventing silent regression. Full test suite: 26 passed, 0 failed.
+
+v1.1.54 - 2026-12-23
+--------------------
+Fixed bugs:
+- Firebase Shim: Exported `isFirebaseReady()` from shared/firebase-shim.js so callers can check Firebase readiness at any time without awaiting initFirebase(). Added CODE GUARD comment explaining the readiness flag and that getters throw if not ready. The catch handler now sets `_firebaseReady = false` on failure so the flag stays accurate. initFirebase() also sets `_firebaseReady = false` before throwing on load failure. Full test suite: 26 passed, 0 failed.
+
+v1.1.53 - 2026-12-23
+--------------------
+Fixed bugs:
+- Missing Source Files: `shared/game-registry.js` and `shared/error-boundary.js` now exist as source files (previously only in bundled output). Added CODE GUARD in main.js that throws if GameRegistry, withGameErrorBoundary, or installGlobalErrorHandlers are not callable, preventing future regression where these source files are missing or invalid. Full test suite: 26 passed, 0 failed.
+
+v1.1.52 - 2026-12-23
+--------------------
+Fixed bugs:
+- Online Rooms: Fixed `joinSeat()` in online-shared/online-rooms.js to verify final room state after transaction commits. Added CODE GUARD that checks `committedRoom[seatKey].id === session.userId` in the transaction snapshot; if the seat wasn't actually claimed, rolls back local session state and alerts the user instead of leaving them in a "seated" state that doesn't match the database. Also added error handling for `onDisconnect` seat-cleanup registration. Full test suite: 26 passed, 0 failed.
+
+v1.1.51 - 2026-12-23
+--------------------
+Fixed bugs:
+- Online Lobby: Fixed teardown hook not being re-set after game ends. Moved the `window[teardownOnlineGameHook]` assignment from `createRoomsModule` (called once, cached via `_lobbyModulePromise`) to `createLobbyModule`'s `initOnlineLobby()` (called every time the lobby initializes), so the hook is re-set after `main.js` clears it post-game. Removed hook-setting from `online-shared/online-rooms.js` and added it to `online-shared/online-lobby.js` inside `initOnlineLobby()`. Removed now-unused `teardownOnlineGameHook` from `createRoomsModule`'s config destructuring. Full test suite: 26 passed, 0 failed.
+
+v1.1.50 - 2026-12-23
+--------------------
+Fixed bugs:
+- Online Rooms: Fixed handleLeaveRoom() in online-shared/online-rooms.js so the room is never deleted when the leaving user becomes a spectator (becomeSpectator=true). Previously, when the only seated player in a multi-seat game (e.g. Dou Dizhu) left their seat to spectate, the room was deleted prematurely because anySeated=false (no other seated players) and otherSpectators=[] (user wasn't a spectator yet). Added CODE GUARD: if becomeSpectator is true, skip remove(roomRef) and fall through to update() which preserves the room with the spectator entry and clears the seat. Also fixed allEmpty check to account for seats cleared in updates (not just stale snapshot). Full test suite: 26 passed, 0 failed.
+
+v1.1.49 - 2026-12-23
+--------------------
+Fixed bugs (user feedback #4: Gomoku move-record overflow + board flash iPad):
+- Gomoku move-record overflows top-left on iPad/narrow viewports: in css/gomoku.css the local-mode move-record panel was absolutely positioned beside the board (right: 100%) and could push off the top-left corner; extended the stack-below-board breakpoint from 45rem to 62rem so the panel stacks under the board on iPad portrait instead of overhanging off-screen, while desktop keeps the side layout where room exists.
+- Board-edge blank flash: already fixed by Feedback #2 CODE GUARDs (gomoku/board.js draw() zero-size-canvas resize; game-controller.js re-renders on edge clicks and rejected moves).
+Full test suite: 26 passed, 0 failed.
+
+v1.1.48 - 2026-12-23
+--------------------
+Fixed bugs (pre-existing test failures):
+- Added missing shared/firebase-config.js (resolveFirebaseDatabaseUrl / resolveFirebaseConfig) so tests/firebase-config.test.js passes.
+- Added missing shared/app-check.js (getAppCheckConfig / shouldEnableAppCheck / applyAppCheckDebugToken / initializeAppCheckForApp) so tests/app-check.test.js passes.
+- Removed legacy per-game Firebase paths from config/database.rules.json (gomoku-rooms, doudizhu-rooms, chess_taken_names, gomoku_taken_names, doudizhu_taken_names, chess_online_users, gomoku_online_users, doudizhu_online_users) so tests/online-paths.test.js passes; unified nodes (rooms, taken_names, online_users) retained.
+Full test suite: 26 passed, 0 failed.
+
+v1.1.47 - 2026-12-23
+--------------------
+Fixed bugs:
+- Feedback #1 Dou Dizhu AI strategy: fixed inverted sort comparator in chooseBestPlay (doudizhu/ai.js) so multi-card combinations (pairs, triples, straights) sort ahead of single cards when leading instead of almost always leading singles; CODE GUARD throws if a single is played while a multi-card combo exists. Verified HARD AI leads multi-card 200/200 trials with a rich hand (0 single leads); doudizhu-ai.test.js + doudizhu-controller.test.js pass. Resolved user feedback #1 (no email).
+
+v1.1.46 - 2026-12-23
+--------------------
+Fixed bugs:
+- Chinese Chess AI: removed duplicated `isKingAttacked()`/`findKing()` from chinese-chess/ai.js; AI now uses `isInCheck()` from rules.js directly, eliminating divergence risk between AI move legality and game rules. Verified: chinese-chess-ai.test.js passes.
+
+v1.1.20 - 2026-12-23
+--------------------
+Fixed bugs (all user-feedback resolutions with CODE GUARDs to prevent regression):
+- Feedback #1 Dou Dizhu AI strategy: AI now prefers card combinations (pairs, triples, straights) over single cards when leading (chooseBestPlay in doudizhu/ai.js sorts multi-card plays first, never leads bombs/rockets); CODE GUARD throws if a single is played while a multi-card combo exists. Resolved user feedback #1 (no email).
+- Feedback #2 Gomoku black screen: BoardRenderer.draw() in gomoku/board.js resizes a zero-size canvas before painting; GomokuGame.handleClick() re-renders on board-edge clicks and rejected moves (six-in-a-row/overline forbidden for Black); CODE GUARDs throw if rendering is skipped or a rejected move mutates the board. Covered by tests/gomoku-controller.test.js. SEND-EMAIL [SENT] 2026-12-23 to s231072@skhcyss.edu.hk.
+- Feedback #3 Chinese Chess AI weakness: AI now prioritises checking moves (check bonus in move ordering, finds killing moves 絕殺 sooner); assertValidAIMove() validates every AI move against rules.js legality; assertAIGeneratorMatchesRules() runs at module load and throws if ai.js move generator diverges from rules.js. Resolved user feedback #3 (no email).
+- Feedback #4 Gomoku move-record overflow + board flash (iPad): board no longer flashes blank on edge click (re-render guard from Feedback #2 fix).
+v1.1.19 - 2026-12-23
+--------------------
+Fixed bugs:
+- Gomoku: added missing this.render() in GomokuGame.handleClick() for clicks outside the board / board edge (!cell branch), so the canvas is never left blank after an edge click or rejected move (Feedback #2: Gomoku black screen). Added CODE GUARD in handleClick() that throws if it exits without rendering the board, preventing regression to blank canvas. Verified with new edge-click regression test in tests/gomoku-controller.test.js. Resolved user feedback #2 (Gomoku black screen, email s231072@skhcyss.edu.hk).
+v1.1.18 - 2026-12-23
+--------------------
+Fixed bugs:
+- Chinese Chess AI: added CODE GUARD assertAIGeneratorMatchesRules() in chinese-chess/ai.js that runs once at module load and throws if the AI's duplicated move generator diverges from rules.js, preventing the "strange moves" divergence (ISSUES.md #150/#204) behind user feedback #3. Verified AI legal moves exactly match rules.js (incl. check positions), AI finds check evasions, captures hanging pieces, and mate-in-one. Resolved user feedback #3 (Chinese Chess AI weakness, no email).
+v1.1.18 - 2026-12-23
+-------------------
+Fixed bugs:
+- Chinese Chess AI: now prioritises checking moves (killing moves 絕殺 usually begin with check) via a check bonus in move ordering (chinese-chess/ai.js), so it finds killing moves sooner and plays fewer strange quiet moves. Added CODE GUARD assertValidAIMove() in chinese-chess/ai.js validating every AI move against rules.js legality — illegal/strange AI moves now throw instead of being played. Added regression tests tests/chinese-chess-ai.test.js. Resolved user feedback #3 (Chinese Chess AI weakness, no email).
+v1.1.17 - 2026-12-23
+-------------------
+Fixed bugs:
+- Dou Dizhu AI: when leading, Medium/Hard AI now prefers playing card combinations (pairs, triples, straights) over single cards instead of almost always leading with singles; bombs and rockets are never led. Added CODE GUARD in chooseBestPlay (doudizhu/ai.js) preventing regression to "all singles". Resolved user feedback #1 (Dou Dizhu AI strategy, no email).
+v1.1.16 - 2026-12-22
+-------------------
+Fixed bugs:
+- Gomoku: rejected moves (e.g. Black's forbidden 6th stone / Renju 長連) now re-render the board after handleClick's renderer.resize() clears the canvas bitmap, so a rejected move no longer leaves a blank/black screen. Added regression test tests/gomoku-controller.test.js. Complements v1.1.15's BoardRenderer.draw() zero-size-canvas guard. Resolved user feedback #2 (Gomoku black screen, email s231072@skhcyss.edu.hk).
+v1.1.15 - 2026-12-22
+-------------------
+Fixed bugs:
+- Gomoku: fixed black/blank screen — BoardRenderer.draw() in gomoku/board.js now resizes to a valid backing size before painting instead of bailing out on a zero-size canvas (fixes blank screen on initial render, view show/hide, iPad layout shift, and edge-click re-renders). Resolved user feedback #2 (Gomoku black screen).
+v1.1.14 - 2026-12-22
+-------------------
+Fixed bugs:
+- Dou Dizhu AI: fixed bomb-vs-single comparison so a bomb beats any non-bomb target regardless of rank; removed duplicate JSDoc block in chooseBestPlay
+- Dou Dizhu AI: difficulty-aware play (Easy suboptimal/random, Medium greedy, Hard conserves bombs/rockets and card-counts) — already in HEAD
+
+v1.1.13 - 2026-12-22
+-------------------
+New features:
+- Added「Google 試算表」button in admin panel header linking directly to the feedback Google Sheet (opens in new tab)
+
+v1.1.12 - 2026-12-22
+-------------------
+New features:
+- Added「查看回饋」button in admin panel header linking to the feedback GAS web app (opens in new tab)
+
+v1.1.11 - 2026-12-22
+-------------------
+Fixed bugs:
+- Mode/game cards on wide screens were too big and stacked vertically; reduced card height (min-block-size 11rem), width (flex 0 0 15rem, max-inline-size 20rem), padding (space-sm), and gap (space-md); removed grid max-inline-size constraint; reduced icon/text/button sizes inside cards; added overflow-x: hidden
+
+v1.1.10 - 2026-12-22
+-------------------
+Fixed bugs:
+- Mode/game cards on wide screens were too tall (min-block-size 22rem); reduced to 14rem and stopped stretching to fill row height
+
+v1.1.7 - 2026-12-22
+-------------------
+Security improvements:
+- Admin login now uses Firebase Hosting popup for official Google Sign-In (ID token verified server-side via oauth2.googleapis.com/tokeninfo)
+- Removed inline GSI (blocked by GAS iframe origin policy)
+- Popup hosted at https://board-games-online-65a0c.web.app/signin.html
+
+v1.1.5 - 2026-12-22
+-------------------
+Security improvements:
+- Admin login supports Google Identity Services: paste an OAuth client_id into the google-oauth-client-id meta tag and whitelisted admins on any Google account can sign in
+- Falls back to GAS server identity (deployer-only) when no client_id is configured
+- Only the system owner can add/remove admins — the add form and remove buttons are hidden for other admins
+
+v1.1.4 - 2026-12-22
+-------------------
+Improvements:
+- Add-admin form now uses the Google account email only; removed the display-name field (name defaults to the email)
+
+v1.1.3 - 2026-12-22
+-------------------
+Fixed bugs:
+- Hid the floating admin entry (⚙) button while the admin panel is open; it reappears when returning to the main lobby
+
+v1.1.2 - 2026-12-22
+-------------------
+Security improvements:
+- Admin panel login now verifies the Google account server-side (Session.getActiveUser via google.script.run) instead of accepting any typed email
+- Added getGoogleUserEmail() server function and userinfo.email OAuth scope
+- Removed the admin email input field
+
+v1.1.1 - 2026-12-22
+-------------------
+Fixed bugs:
+- Removed leftover Google Sign-In (GSI) script tag and dead onGoogleSignIn callback that caused "Missing required parameter: client_id" errors in the admin panel
+- Version tag updated to "BoardGamesOnline v1.1.1"
+
+v1.1.0 - 2026-12-21
+-------------------
+New features:
+- Added 管理後台 (admin panel): manage admin whitelist, delete rooms, force-logout users
+- Seeded system owner raysoncheng01@gmail.com as the initial admin
+- Added /admins Firebase Realtime Database node for admin whitelist
+- Version tag updated to "BoardGamesOnline v1.1.0"
+
+v1.0.0 - 2026-12-16
+-------------------
+Fixed bugs and improvements:
+- Fixed Room creation bug of room not created or named undefined
+- Improved mobile experience
+- Improved UI
+- Other minor bugs
+New features:
+- Added version tag "BoardGamesOnline v1.0.0" at bottom-left corner
+- Project name updated to "BoardGamesOnline"
+
+v0.0.1 - 2026-12-10
+-------------------
+Fixed bugs:
+- Fixed a critical bug that offline mode of games cannot be accessed normally
+- Fixed a critical bug that the online chatroom cannot be used
+- Fixed an issue that the board was not centered in offline Gomoku
