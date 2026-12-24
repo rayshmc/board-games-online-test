@@ -321,12 +321,23 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
   min-width: 13.75rem;
 }
 
-/* Game header status bar */
+/* Game header status bar: turn indicator centred, play hint beside it */
 #view-doudizhu .status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
   font-size: 1.3rem;
   font-weight: bold;
-  text-align: center;
   width: 100%;
+}
+
+#doudizhu-hint-play {
+  color: #ffd700;
+  font-weight: bold;
+  font-size: 0.95em;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 @media (min-width: 48rem) {

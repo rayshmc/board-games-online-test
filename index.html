@@ -150,6 +150,7 @@
         <div class="game-header">
           <div class="status-bar">
             <span id="turn-indicator" class="turn red">紅方走棋</span>
+            <span id="turn-indicator-sub" class="turn-sub"></span>
           </div>
           <div id="player-name-bar" class="player-name-bar hidden">
             <span id="name-red" class="pname red-side">紅方</span>
@@ -247,6 +248,7 @@
         <div class="game-header">
           <div class="status-bar">
             <span id="doudizhu-turn-indicator" class="turn">等待叫分</span>
+            <span id="doudizhu-hint-play"></span>
           </div>
           <div id="doudizhu-player-name-bar" class="player-name-bar hidden">
             <span id="doudizhu-name-landlord" class="pname landlord-side">地主</span>
@@ -261,10 +263,6 @@
         </div>
 
         <div class="board-and-record">
-          <!-- Status hints above the board -->
-          <div class="doudizhu-board-hints" style="text-align: center; margin-bottom: 0.5rem; font-size: 1rem; color: #ffd700; font-weight: bold; min-height: 1.5rem;">
-            <span id="doudizhu-hint-play"></span>
-          </div>
           <div class="board-container">
             <canvas id="doudizhu-board"></canvas>
           </div>
@@ -432,7 +430,7 @@
     </div>
 
     <!-- 版本標籤 (底部左側固定) -->
-    <div style="position:fixed;bottom:10px;left:10px;font-size:11px;color:rgba(255,255,255,0.45);pointer-events:none;z-index:200;">BoardGamesOnline v1.1.46</div>
+    <div style="position:fixed;bottom:10px;left:10px;font-size:11px;color:rgba(255,255,255,0.45);pointer-events:none;z-index:200;">BoardGamesOnline v1.1.47</div>
 
     <!-- 管理後台入口（僅限管理員，右下角隱蔽位置） -->
     <button id="btn-admin-entry" class="btn-admin-entry" title="管理後台">⚙</button>
