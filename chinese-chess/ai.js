@@ -294,6 +294,36 @@ export function evaluateBoard(board, color) {
     }
   }
 
+  // --- King position: king must stay in palace, preferably at center ---
+  // King outside palace: heavy penalty. King farther from palace center:
+  // smaller bonus. This prevents the king-shuffle bug where the general
+  // walks back and forth (將5進1 / 將5退1) forever.
+  let kingScore = 0;
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      const piece = board[r][c];
+      if (!piece || piece[2] !== 'k') continue;
+
+      const inPalace = piece[0] === RED
+        ? (r >= 7 && r <= 9 && c >= 3 && c <= 5)
+        : (r >= 0 && r <= 2 && c >= 3 && c <= 5);
+
+      if (!inPalace) {
+        // King outside palace - heavy penalty
+        kingScore += piece[0] === RED ? -500 : 500;
+        const distFromPalace = piece[0] === RED
+          ? Math.max(7 - r, 0) + Math.max(r - 9, 0) + Math.max(3 - c, 0) + Math.max(c - 5, 0)
+          : Math.max(0 - r, 0) + Math.max(r - 2, 0) + Math.max(3 - c, 0) + Math.max(c - 5, 0);
+        kingScore += piece[0] === RED ? -distFromPalace * 50 : distFromPalace * 50;
+      } else {
+        // King in palace - bonus inversely proportional to distance from center
+        const distFromCenter = piece[0] === RED ? (9 - r) + Math.abs(c - 4) : r + Math.abs(c - 4);
+        kingScore += piece[0] === RED ? -(distFromCenter * 10) : (distFromCenter * 10);
+      }
+    }
+  }
+  redScore += kingScore;
+
   // --- King safety: penalize moving palace defenders (advisors/elephants) ---
   // Advisors and elephants belong near the king. Moving them away weakens
   // the palace and exposes the king to attacks. Penalty applies per piece
