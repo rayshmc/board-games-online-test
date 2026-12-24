@@ -76,9 +76,9 @@ export function moveToNotation(board, from, to) {
 
   // Trailing number: Xiangqi notation rules:
   // - Pure horizontal moves (dr === 0): start file + 平 + destination file
-  // - Any vertical movement (dr !== 0), including straight advances,
-  //   diagonal moves (elephant/advisor), and knight (horse) L-shaped moves:
-  //     start file + 進/退 + number of forward/backward steps.
+  // - Vertical/straight moves (dr !== 0, dc === 0): start file + 進/退 + steps
+  // - Knight/elephant/advisor diagonal moves (dr !== 0, dc !== 0):
+  //   start file + 進/退 + steps (the number of steps moved)
   const toFile = fileNum(to.col, side);
   const tail = digit(side, dr !== 0 ? Math.abs(dr) : toFile);
 
@@ -89,5 +89,34 @@ export function moveToNotation(board, from, to) {
     : (name + digit(side, fileNum(from.col, side)));
 
   return head + dirWord + tail;
+}
+
+// CODE GUARD: Verify notation rules are correct.
+// - Horizontal moves use destination file as tail
+// - Vertical/straight moves use step count as tail
+// See ISSUES.md: "Chinese Chess Notation: moveToNotation doesn't handle all
+// piece movement types".
+// Guard board: Red rook at [0][0] (file 9 for Red), Black rook at [9][0] (file 1 for Black)
+const _notationGuardBoard = [
+  ['r_r', null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null, null, null],
+  ['b_r', null, null, null, null, null, null, null, null]
+];
+// Red rook horizontal: file 9 → file 6, tail = destination file 6
+const _hNotation = moveToNotation(_notationGuardBoard, { row: 0, col: 0 }, { row: 0, col: 3 });
+if (_hNotation !== '俥九平六') {
+  throw new Error(`Notation CODE GUARD failed: horizontal move = "${_hNotation}", expected "俥九平六"`);
+}
+// Black rook vertical: row 9 → row 7, tail = steps = 2, retreats (toward row 0)
+const _vNotation = moveToNotation(_notationGuardBoard, { row: 9, col: 0 }, { row: 7, col: 0 });
+if (_vNotation !== '車1退2') {
+  throw new Error(`Notation CODE GUARD failed: vertical move = "${_vNotation}", expected "車1退2"`);
 }
 // #endregion

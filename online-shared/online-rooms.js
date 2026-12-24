@@ -16,7 +16,6 @@ export function createRoomsModule(config) {
     roleShort,
     launchOnlineGameFn,
     onOnlineGameEndedHook,
-    teardownOnlineGameHook,
     initialBoardFn,
     initialTurn,
     bodyClassOnline
@@ -396,6 +395,22 @@ export function createRoomsModule(config) {
       return newRoom;
     }).then(result => {
       if (result.committed) {
+        // CODE GUARD: verify the seat was actually claimed in the committed
+        // database state. If the transaction succeeded but the seat doesn't
+        // reflect our userId, the room state is inconsistent — roll back local
+        // session state and abort instead of leaving the user in a "seated"
+        // state that doesn't match the database. See:
+        // "Online Rooms: joinSeat transaction success doesn't verify final room
+        // state" (ISSUES.md).
+        const committedRoom = result.snapshot.val();
+        const claimedSeat = committedRoom[seatKey];
+        if (!claimedSeat || claimedSeat.id !== session.userId) {
+          console.error('Join seat CODE GUARD: seat not claimed in database after transaction committed');
+          session.role = null;
+          alert('入座失敗，座位狀態異常，請稍後再試。');
+          return;
+        }
+
         session.role = role;
         setSpectatorEntry(session.roomId, false);
 
@@ -405,7 +420,10 @@ export function createRoomsModule(config) {
 
         // Register onDisconnect handler to clean up seat on disconnect
         const seatRef = ref(getDb(), `${paths.rooms}/${session.roomId}/${seatKey}`);
-        onDisconnect(seatRef).remove();
+        onDisconnect(seatRef).remove().catch(err => {
+          console.error('Failed to register onDisconnect for seat cleanup:', err);
+          alert('入座成功，但斷線清理未註冊。請避免關閉標籤頁。');
+        });
       } else {
         // Transaction aborted: seat taken, duplicate name, or room gone.
         // Re-read to show the most relevant alert.
@@ -508,14 +526,27 @@ export function createRoomsModule(config) {
         const otherSpectators = Object.keys(room.spectators || {}).filter(uid => uid !== session.userId);
 
         if (!anySeated && otherSpectators.length === 0) {
-          // No seated players and no spectators: delete the room.
-          return remove(roomRef);
+          // No seated players and no other spectators: delete the room.
+          // CODE GUARD: Never delete when the current user is becoming a
+          // spectator — they remain in the room as a spectator (registered
+          // in updates below), so deleting would remove the room out from
+          // under them. See: Online Rooms: Room cleanup on leave has logic
+          // errors for multi-seat games (ISSUES.md).
+          if (becomeSpectator) {
+            // User stays as spectator: preserve the room; fall through to
+            // update() which keeps the spectator entry and clears the seat.
+          } else {
+            return remove(roomRef);
+          }
         }
 
-        // Check if all seats empty
+        // Check if all seats empty (account for seats being cleared in
+        // updates above, not just the stale snapshot).
         const allEmpty = seatKeys.every(key => {
           const seatKey = seatLabels[key];
-          return !room[seatKey] || !room[seatKey].id;
+          if (updates[seatKey] === null) return true; // seat being cleared
+          const seat = room[seatKey];
+          return !seat || !seat.id;
         });
         if (allEmpty) {
           updates.status = 'waiting';
@@ -610,10 +641,6 @@ export function createRoomsModule(config) {
   });
 
   window.joinRoom = (roomId) => enterRoom(roomId);
-
-  /** @type {any} */ (window)[teardownOnlineGameHook] = () => {
-    if (getSession().roomId) handleLeaveRoom(true);
-  };
 
   window.__leaveOnlineRoom = (skipNavigation = false) => handleLeaveRoom(skipNavigation);
 
