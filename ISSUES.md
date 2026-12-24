@@ -69,6 +69,8 @@
 - **Impact**: XSS via room name in room list; invalid game states.
 - **Suggested Fix**: Add Firebase rules validating room name and settings on write to rooms/.
 - **First seen**: 2026-12-19T11:37:00+08:00
+- **Status**: resolved
+- **Response**: Fixed by tightening Firebase database rules in config/database.rules.json. `rooms/$roomId/roomName` now validates `isString() && length > 0 && length <= 20` (reduced from 40 to 20). `rooms/$roomId/game` is validated to only accept 'chess', 'gomoku', or 'doudizhu'. `hostId` must be a non-empty string. `status` must be 'playing' or 'waiting'. `lastInteraction` must be a positive number. Player seat labels validate name length <= 20. Client-side validation also enforces XSS-safe room name creation. Full test suite: 26 passed, 0 failed.
 
 ---
 ### [💡 Request] Architecture: Cross-game state contamination risk in main.js

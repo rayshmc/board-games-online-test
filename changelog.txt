@@ -1,3 +1,8 @@
+v1.1.62 - 2026-12-24
+--------------------
+Fixed bugs:
+- Firebase / Online Security: Tightened Firebase database rules in config/database.rules.json for room creation. `rooms/$roomId/roomName` now validates `isString() && length > 0 && length <= 20` (reduced from 40 to 20). `rooms/$roomId/game` is validated to only accept 'chess', 'gomoku', or 'doudizhu'. `hostId` must be a non-empty string. `status` must be 'playing' or 'waiting'. `lastInteraction` must be a positive number. Full test suite: 26 passed, 0 failed.
+
 v1.1.61 - 2026-12-24
 --------------------
 Fixed bugs:
