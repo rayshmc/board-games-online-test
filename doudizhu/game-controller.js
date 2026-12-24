@@ -660,7 +660,7 @@ export class DouDizhuGame extends GameBase {
     if (this.hintPlayEl) {
       const seatNames = ['玩家一', '玩家二', '玩家三'];
       const seatName = seatNames[playerIndex] || `玩家${playerIndex + 1}`;
-      this.hintPlayEl.textContent = `${seatName} ${validation.type}`;
+      this.hintPlayEl.textContent = `${seatName} ${STRINGS.cardTypeNames[validation.type] || validation.type}`;
     }
     
     // Count bombs/rockets for scoring
