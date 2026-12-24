@@ -165,4 +165,69 @@ console.log('Running Chinese Chess AI regression tests...');
   console.log('  easy AI tactic: cannon captures rook — correct');
 }
 
+// Test 6: Checkmate-in-1 — Red can deliver checkmate with a knight move.
+// Black king (0,4), advisors (0,3),(0,5) block horizontal escape.
+// Red rook (1,0) covers rank 1 including escape square (1,4).
+// Red knight at (4,2) not checking. Red to move: knight (4,2)→(2,3)
+// gives check from knight (unblockable); king has no escape — checkmate!
+{
+  const board = [
+    [null, null, null, 'b_a', 'b_k', 'b_a', null, null, null],
+    ['r_r', null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, 'r_n', null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    ['r_k', 'r_n', 'r_b', 'r_a', null, 'r_a', 'r_b', 'r_n', 'r_r'],
+  ];
+
+  // Before move: not in check
+  assert(!isInCheck(board, BLACK), 'black not in check before red moves');
+
+  // Simulate: red knight (4,2)→(2,3)
+  const temp = board.map((row) => row.slice());
+  temp[2][3] = temp[4][2];
+  temp[4][2] = null;
+
+  assert(isInCheck(temp, BLACK), 'after knight move, black in check');
+  const blackMoves = getAllLegalMoves(temp, BLACK);
+  assert(blackMoves.length === 0, 'black checkmated after knight (4,2)→(2,3)');
+
+  // AI should find this checkmate move at medium depth (mate in 1)
+  const move = await findBestMove(board, RED, 'medium', []);
+  assert(move && move.from && move.to, 'AI returns a move');
+  const isMateMove =
+    move.from.row === 4 && move.from.col === 2 && move.to.row === 2 && move.to.col === 3;
+  assert(isMateMove, `AI should find checkmate knight (4,2)→(2,3), got ${JSON.stringify(move)}`);
+  console.log('  checkmate-in-1: AI finds knight (4,2)→(2,3) — correct');
+}
+
+// Test 7: findBestMove must return null (not a bogus move) when AI is checkmated.
+// Double check: black king (0,4), advisors (0,3),(0,5), red knight (2,3) + red rook (2,4).
+// Double check — king must move, but (0,3)/(0,5) blocked by advisors, (1,4) covered by rook.
+// Black has zero legal moves → findBestMove(BLACK) must return null.
+{
+  const board = [
+    [null, null, null, 'b_a', 'b_k', 'b_a', null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, 'r_n', 'r_r', null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    ['r_k', 'r_n', 'r_b', 'r_a', null, 'r_a', 'r_b', 'r_n', 'r_r'],
+  ];
+
+  assert(isInCheck(board, BLACK), 'black king in double check');
+  assert(getAllLegalMoves(board, BLACK).length === 0, 'black checkmated, zero legal moves');
+  const move = await findBestMove(board, BLACK, 'easy', []);
+  assert(move === null, `findBestMove must return null when AI is checkmated, got ${JSON.stringify(move)}`);
+  console.log('  checkmated AI returns null — correct');
+}
+
 console.log('All Chinese Chess AI regression tests passed!');

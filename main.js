@@ -165,6 +165,68 @@ function hideAllViews() {
   });
 }
 
+/**
+ * Clear ALL game-specific UI elements across every game.
+ * This prevents cross-game UI contamination: UI elements from Chess, Gomoku,
+ * Dou Dizhu, and online modes are all hidden here, so switching games never
+ * leaves stale UI visible from another game.
+ */
+function clearAllGameUI() {
+  // Chess UI elements
+  const chessTurnIndicator = document.getElementById('turn-indicator');
+  const chessFlipToggle = document.getElementById('btn-flip-toggle');
+  const chessNameBar = document.getElementById('player-name-bar');
+  const chessSpecBanner = document.getElementById('spectator-banner');
+  const chessSideColumn = document.getElementById('online-side-column');
+  if (chessTurnIndicator) chessTurnIndicator.classList.add('hidden');
+  if (chessFlipToggle) chessFlipToggle.classList.add('hidden');
+  if (chessNameBar) chessNameBar.classList.add('hidden');
+  if (chessSpecBanner) chessSpecBanner.classList.add('hidden');
+  if (chessSideColumn) chessSideColumn.classList.add('hidden');
+
+  // Dou Dizhu UI elements
+  const ddNameBar = document.getElementById('doudizhu-player-name-bar');
+  const ddSpecBanner = document.getElementById('doudizhu-spectator-banner');
+  const ddSideColumn = document.getElementById('online-side-column-doudizhu');
+  if (ddNameBar) ddNameBar.classList.add('hidden');
+  if (ddSpecBanner) ddSpecBanner.classList.add('hidden');
+  if (ddSideColumn) ddSideColumn.classList.add('hidden');
+
+  // Gomoku UI elements
+  const gomokuNameBar = document.getElementById('player-name-bar-gomoku');
+  const gomokuSpecBanner = document.getElementById('spectator-banner-gomoku');
+  const gomokuSideColumn = document.getElementById('online-side-column-gomoku');
+  if (gomokuNameBar) gomokuNameBar.classList.add('hidden');
+  if (gomokuSpecBanner) gomokuSpecBanner.classList.add('hidden');
+  if (gomokuSideColumn) gomokuSideColumn.classList.add('hidden');
+
+  // Generic online UI elements (any game)
+  const genericNameBar = document.getElementById('player-name-bar');
+  const genericSpecBanner = document.getElementById('spectator-banner');
+  const genericSideColumn = document.getElementById('online-side-column');
+  if (genericNameBar) genericNameBar.classList.add('hidden');
+  if (genericSpecBanner) genericSpecBanner.classList.add('hidden');
+  if (genericSideColumn) genericSideColumn.classList.add('hidden');
+
+  // Clear any leftover button handlers / disabled state so local play
+  // isn't blocked or double-triggered after an online session.
+  ['btn-restart', 'btn-undo', 'btn-surrender', 'btn-draw', 'btn-flip-toggle',
+   'btn-doudizhu-restart', 'btn-doudizhu-undo', 'btn-doudizhu-surrender',
+   'btn-doudizhu-bid1', 'btn-doudizhu-bid2', 'btn-doudizhu-bid3',
+   'btn-doudizhu-pass-bid', 'btn-doudizhu-play', 'btn-doudizhu-pass',
+   'btn-gomoku-restart', 'btn-gomoku-undo', 'btn-surrender-gomoku', 'btn-draw-gomoku'].forEach(id => {
+    const el = /** @type {HTMLButtonElement | null} */ (document.getElementById(id));
+    if (el) { el.onclick = null; el.disabled = false; }
+  });
+
+  // 認輸 / 和棋 are online-only
+  ['btn-surrender', 'btn-draw', 'btn-doudizhu-surrender', 'btn-surrender-gomoku', 'btn-draw-gomoku'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+}
+
+
 function showMainLobby() {
   hideAllViews();
   menuSection.classList.remove('hidden');
@@ -469,9 +531,10 @@ function escapeHtmlAttr(text) {
 // switch to the board view, hide online-only widgets, drop stale handlers and
 // dispose whatever controller is currently attached to the shared canvas.
 async function prepareLocalChessBoard() {
-  // Tear down every other game and any previous Chess controller (local or online).
-  gameRegistry.switchTo('chess');
-  gameRegistry.teardown('chess');
+  // Tear down every game controller (local or online) before starting a new one.
+  gameRegistry.teardownAll();
+
+  clearAllGameUI();
 
   hideAllViews();
   chessSection.classList.remove('hidden');
@@ -616,13 +679,12 @@ function teardownGomoku() {
 // Local Dou Dizhu (hotseat + PvE) match
 // ---------------------------------------------------------------------------
 async function prepareLocalDouDizhuBoard() {
-  // Tear down every other game and any previous Dou Dizhu controller.
-  gameRegistry.switchTo('doudizhu');
-  gameRegistry.teardown('doudizhu');
+  // Tear down every game controller (local or online) before starting a new one.
+  gameRegistry.teardownAll();
+
+  clearAllGameUI();
 
   hideAllViews();
-  // Explicitly ensure Chinese Chess section is hidden (fix for cross-contamination)
-  if (chessSection) chessSection.classList.add('hidden');
   
   doudizhuSection.classList.remove('hidden');
   btnBackMenu.classList.remove('hidden');
@@ -731,8 +793,11 @@ function bindDouDizhuLocalButtons() {
 // Local Gomoku (hotseat) match
 // ---------------------------------------------------------------------------
 async function launchGomokuLocalPvPInner() {
-  gameRegistry.switchTo('gomoku');
-  gameRegistry.teardown('gomoku');
+  // Tear down every game controller (local or online) before starting a new one.
+  gameRegistry.teardownAll();
+
+  clearAllGameUI();
+
   hideAllViews();
   gomokuSection.classList.remove('hidden');
   btnBackMenu.classList.remove('hidden');

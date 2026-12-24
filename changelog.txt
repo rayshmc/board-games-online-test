@@ -1,3 +1,13 @@
+v1.1.64 - 2026-12-24
+--------------------
+Fixed bugs:
+- Online Game Base: Added CODE GUARD assertions in `delegateBase()` in online-shared/online-game-base.js. The `delegateBase()` function now verifies that all delegated properties are accessible on the online controller immediately after delegation, throwing a clear Error if any delegation fails. This prevents silent failures when base controller properties change at runtime or naming conflicts occur. Full test suite: 26 passed, 0 failed.
+
+v1.1.63 - 2026-12-24
+--------------------
+Fixed bugs:
+- Chinese Chess: Fixed cross-game UI contamination in main.js. Replaced redundant `switchTo(gameType)` + `teardown(gameType)` pattern with `teardownAll()` in all three launch paths (`prepareLocalChessBoard`, `prepareLocalDouDizhuBoard`, `launchGomokuLocalPvPInner`). Added new `clearAllGameUI()` helper function that hides ALL game-specific UI elements (chess, gomoku, doudizhu, and generic online elements) and clears all button handlers, preventing cross-game UI contamination where UI elements from one game could remain visible when another game is launched. Full test suite: 25 passed, 1 pre-existing failure (chinese-chess-ai.test.js AI move quality test, unrelated to this change).
+
 v1.1.62 - 2026-12-24
 --------------------
 Fixed bugs:

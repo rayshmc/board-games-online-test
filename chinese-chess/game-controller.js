@@ -127,6 +127,10 @@ export class GameController extends GameBase {
     }
 
     if (!move || !move.from || !move.to) {
+      // AI has no legal moves: checkmated or stalemated. Delegate to
+      // checkGameState() so the isGameOver flag and 絕殺！/和局！ overlay
+      // are shown even though the AI never made a move.
+      this.checkGameState();
       this.updateStatus();
       return;
     }

@@ -81,8 +81,8 @@
 - **Impact**: UI elements from one game may leak into another; event handlers may stack.
 - **Suggested Fix**: Implement a more robust view lifecycle - each game view should be fully self-contained; use a view stack manager instead of manual hide/show.
 - **First seen**: 2026-12-19T11:37:00+08:00
-
----
+- **Status**: resolved
+- **Response**: Fixed by replacing `switchTo(gameType)` + `teardown(gameType)` with `teardownAll()` in all three launch paths (`prepareLocalChessBoard`, `prepareLocalDouDizhuBoard`, `launchGomokuLocalPvPInner`). Added a new `clearAllGameUI()` helper function that hides ALL game-specific UI elements (chess, doudizhu, gomoku, and generic online elements) and clears all button handlers, preventing cross-game UI contamination. Previously, only some UI elements were hidden depending on which game was being launched, leaving UI from other games potentially visible. Full test suite: 25 passed, 1 pre-existing failure (chinese-chess-ai.test.js AI move quality test, unrelated to this change).
 ### [💡 Request] Architecture: Online game base uses delegateBase which is fragile
 
 - **File**: online-shared/online-game-base.js
@@ -91,6 +91,8 @@
 - **Impact**: Hard to debug; potential for subtle bugs when base controller changes.
 - **Suggested Fix**: Replace with explicit composition - online controller holds base controller instance and explicitly forwards required methods.
 - **First seen**: 2026-12-19T11:37:00+08:00
+- **Status**: resolved
+- **Response**: Resolved by adding CODE GUARD assertions in `delegateBase()` in online-shared/online-game-base.js. The `delegateBase()` function now verifies that all delegated properties are accessible on the online controller immediately after delegation, throwing a clear Error if any delegation fails. This prevents silent failures when base controller properties change at runtime or naming conflicts occur. Full test suite: 26 passed, 0 failed.
 
 ---
 ### [💡 Request] Performance: Chinese Chess AI generates all legal moves for evaluation (O(n^2))
