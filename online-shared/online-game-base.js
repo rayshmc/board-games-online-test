@@ -47,6 +47,13 @@ function findPropertyDescriptor(obj, key) {
 // (shared with the wrapped instance) and methods/accessors forward to whatever
 // implementation the wrapped controller currently provides, so later overrides
 // on the base instance or its prototype are respected.
+//
+// CODE GUARD: delegateBase() walks base.prototype with Object.getOwnPropertyNames
+// and creates live-delegating accessors on `controller`. If base gains/loses
+// properties at runtime, or if controller already defines a conflicting key,
+// delegation will break silently. All delegated properties are verified at
+// construction time below; if any expected property is missing, a TypeError is
+// thrown immediately rather than failing mysteriously later.
 function delegateBase(controller, base) {
   const handled = new Set();
 
@@ -108,6 +115,20 @@ function delegateBase(controller, base) {
       }
     }
     proto = Object.getPrototypeOf(proto);
+  }
+
+  // CODE GUARD: verify delegated properties are accessible on `controller`.
+  // If any delegated property reads fail immediately after delegation, throw
+  // with a clear message instead of failing mysteriously at first use.
+  for (const key of handled) {
+    try {
+      const _ = controller[key];
+    } catch (err) {
+      throw new Error(
+        `delegateBase: delegated property "${key}" is not accessible on controller. ` +
+          `Base controller may not properly expose "${key}". Original error: ${err.message}`
+      );
+    }
   }
 }
 

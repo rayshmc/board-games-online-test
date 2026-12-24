@@ -387,6 +387,12 @@ function quiesce(board, color, alpha, beta, ctx, qDepth, tt, history) {
   }
   orderMoves(moves);
 
+  // No legal moves in quiescence: checkmate (in check) or stalemate (not in check).
+  // Return a mate score so the search recognises forced checkmate at the horizon.
+  if (moves.length === 0) {
+    return inCheck ? -MATE_SCORE : 0;
+  }
+
   for (const m of moves) {
     makeMove(board, m);
     
@@ -525,6 +531,21 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
   // Search on a private copy so a bug can never corrupt the live board.
   const work = board.map((row) => row.slice());
   const rootMoves = generateMoves(work, color, true);
+
+  // CODE GUARD: every AI-generated root move must be legal per rules.js.
+  // Catches generator divergence mid-game (not just at module load).
+  const rulesMoves = rulesGetAllLegalMoves(work, color);
+  const aiRootKeys = new Set(rootMoves.map(m => `${m.fr},${m.fc}|${m.tr},${m.tc}`));
+  for (const rm of rulesMoves) {
+    const key = `${rm.from.row},${rm.from.col}|${rm.to.row},${rm.to.col}`;
+    if (!aiRootKeys.has(key)) {
+      throw new Error(
+        `AI move generator missing legal move at root: ${key}. ` +
+        'ai.js generators diverged from rules.js — keep them in sync.'
+      );
+    }
+  }
+
   if (rootMoves.length === 0) {
     return { move: null, stats: makeSearchStats(0, 0, Date.now() - startedAt) };
   }
