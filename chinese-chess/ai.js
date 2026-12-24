@@ -39,12 +39,13 @@ const MATE_SCORE = 900000;
 //   useTT         – whether to use transposition table (caches positions for speed)
 //   moveOrdering  – 'none' | 'captures' | 'full' — how to sort moves for alpha-beta
 const DIFFICULTY = {
-  // Easy: plays legal moves, avoids immediate blunders, but no deep tactics
-  easy:   { maxDepth: 3, timeMs: 300,  useQuiescence: true,  useTT: true,  moveOrdering: 'captures' },
+  // Easy: plays legal moves, avoids immediate blunders (hanging pieces for free).
+  // Depth 5 + quiescence sees one-move captures and checks reliably.
+  easy:   { maxDepth: 5, timeMs: 800,  useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
   // Medium: competent club-level play, sees 2-3 move tactics
-  medium: { maxDepth: 4, timeMs: 800,  useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
+  medium: { maxDepth: 6, timeMs: 1200, useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
   // Hard: strong tactical play, but limited time budget to avoid blocking UI
-  hard:   { maxDepth: 5, timeMs: 1200, useQuiescence: true,  useTT: true,  moveOrdering: 'full' }
+  hard:   { maxDepth: 7, timeMs: 2000, useQuiescence: true,  useTT: true,  moveOrdering: 'full' }
 };
 
 const PALACE_ROWS = { r: [7, 9], b: [0, 2] };
