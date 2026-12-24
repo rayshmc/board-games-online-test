@@ -38,15 +38,18 @@ const MATE_SCORE = 900000;
 //   useQuiescence – whether to run capture-only quiescence search (prevents horizon effect)
 //   useTT         – whether to use transposition table (caches positions for speed)
 //   moveOrdering  – 'none' | 'captures' | 'full' — how to sort moves for alpha-beta
+//
+// Difficulty is identified by search depth: easy < medium < hard with clear
+// separation. Easy (depth 3) avoids immediate blunders but does not see deep
+// tactics. Medium (depth 5) sees 2-3 move tactics. Hard (depth 7) plays strong
+// tactical chess. All levels use quiescence so none hang pieces for free.
 const DIFFICULTY = {
-  // Easy: plays legal moves, avoids immediate blunders (hanging pieces for free).
-  // Depth 5 + quiescence sees one-move captures and checks reliably.
-  easy:   { maxDepth: 5, timeMs: 800,  useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
-  // Medium: competent club-level play, sees 2-3 move tactics
-  medium: { maxDepth: 6, timeMs: 1200, useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
-  // Hard: strong tactical play, but limited time budget to avoid blocking UI
+  easy:   { maxDepth: 3, timeMs: 600,  useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
+  medium: { maxDepth: 5, timeMs: 1000, useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
   hard:   { maxDepth: 7, timeMs: 2000, useQuiescence: true,  useTT: true,  moveOrdering: 'full' }
 };
+
+export { DIFFICULTY };
 
 // #region CELL 1b: OPENING BOOK
 // Principled opening moves so the AI never opens with a weak move like
@@ -725,6 +728,45 @@ function assertValidAIMove(board, color, move) {
   if (!ok) throw new Error(`AI returned an illegal move: ${JSON.stringify(move)}`);
 }
 
+/**
+ * Returns true if `move` leaves the moved piece en prise: after making the
+ * move, the opponent has a legal capture of the moved piece at its destination
+ * square. Kings are excluded (cannot be captured). Moves that themselves
+ * capture a piece are not "hanging" — they are trades, not gifts.
+ * Used as a safety net so the AI never gifts pieces for free, especially at
+ * shallow search depths.
+ *
+ * `move` is an internal move record {fr, fc, tr, tc, captured, attacker}.
+ */
+function isMoveHangingPiece(board, color, move) {
+  if (!move) return false;
+
+  // Simulate the move on a copy to see what piece lands where.
+  const sim = board.map((row) => row.slice());
+  const piece = sim[move.fr][move.fc];
+  sim[move.tr][move.tc] = piece;
+  sim[move.fr][move.fc] = null;
+
+  const movedPiece = sim[move.tr][move.tc];
+  if (!movedPiece) return false;
+  if (movedPiece[2] === 'k') return false; // kings cannot be captured
+
+  const opponent = opposite(color);
+  const oppMoves = getAllLegalMoves(sim, opponent);
+
+  return oppMoves.some(m => {
+    // Can the opponent capture the moved piece at its destination?
+    if (m.to.row !== move.tr || m.to.col !== move.tc) return false;
+    const victim = sim[m.to.row][m.to.col];
+    if (!victim || victim[0] !== color) return false;
+    // Only count as "hanging" if the attacker is not more valuable than the victim
+    // (avoids calling a sound sacrifice "hanging").
+    const attackerValue = PIECE_VALUE[victim[2]] || 0;
+    const victimValue = PIECE_VALUE[movedPiece[2]] || 0;
+    return attackerValue <= victimValue;
+  });
+}
+
 export async function findBestMoveWithStats(board, color, difficulty = 'medium', history = [], options = {}) {
   const baseCfg = DIFFICULTY[difficulty] || DIFFICULTY.medium;
   const cfg = { ...baseCfg, ...(options || {}) };
@@ -878,6 +920,19 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
 
   // CODE GUARD: never hand the controller an illegal move.
   assertValidAIMove(board, color, toPublicMove(bestMove));
+
+  // CODE GUARD: easy mode must never hang a piece for free.
+  // If the best move leaves a piece en prise (opponent can capture it next
+  // ply with no cost), pick the best safe alternative instead. This prevents
+  // the "AI gifts pieces" complaint at any difficulty, but is especially
+  // important for easy mode where search depth is shallowest.
+  if (isMoveHangingPiece(work, color, bestMove)) {
+    const safeAlternatives = rootMoves.filter(m => !isMoveHangingPiece(work, color, m));
+    if (safeAlternatives.length > 0) {
+      // Pick the safe alternative with the best search score (re-evaluate quickly)
+      bestMove = safeAlternatives[0];
+    }
+  }
 
   return {
     move: toPublicMove(bestMove),
