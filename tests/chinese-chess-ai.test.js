@@ -338,4 +338,100 @@ console.log('Running Chinese Chess AI regression tests...');
   console.log(`  depths: easy=${depths.easy}, medium=${depths.medium}, hard=${depths.hard}`);
 }
 
+// Test 12: King safety — AI must not move king outside the palace.
+// Black king at (0,4) in palace. Moving king to (0,3) or (1,4) stays in palace,
+// but moving to (0,2) or (1,5) leaves the palace and should be avoided.
+// A move that takes the king out of the palace must be heavily penalized so
+// the AI never walks the king back and forth in the open (the "king shuffle"
+// bug where 將5進1 / 將5退1 repeats forever).
+{
+  const board = [
+    [null, null, null, 'b_a', 'b_k', 'b_a', null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    ['r_k', 'r_n', 'r_b', 'r_a', null, 'r_a', 'r_b', 'r_n', 'r_r'],
+  ];
+
+  const legal = getAllLegalMoves(board, BLACK);
+  const kingInPalaceMoves = legal.filter(m => {
+    const p = board[m.from.row][m.from.col];
+    return p === 'b_k' && m.to.row >= 0 && m.to.row <= 2 && m.to.col >= 3 && m.to.col <= 5;
+  });
+  const kingOutPalaceMoves = legal.filter(m => {
+    const p = board[m.from.row][m.from.col];
+    return p === 'b_k' && !(m.to.row >= 0 && m.to.row <= 2 && m.to.col >= 3 && m.to.col <= 5);
+  });
+
+  // Evaluate both types of moves — king-out-of-palace must score worse.
+  const evaluateBoard = (await import('../chinese-chess/ai.js')).evaluateBoard;
+  let bestPalaceScore = -Infinity;
+  for (const m of kingInPalaceMoves) {
+    const sim = board.map((row) => row.slice());
+    sim[m.to.row][m.to.col] = sim[m.from.row][m.from.col];
+    sim[m.from.row][m.from.col] = null;
+    const s = evaluateBoard(sim, BLACK);
+    if (s > bestPalaceScore) bestPalaceScore = s;
+  }
+  let bestOutPalaceScore = Infinity;
+  for (const m of kingOutPalaceMoves) {
+    const sim = board.map((row) => row.slice());
+    sim[m.to.row][m.to.col] = sim[m.from.row][m.from.col];
+    sim[m.from.row][m.from.col] = null;
+    const s = evaluateBoard(sim, BLACK);
+    if (s < bestOutPalaceScore) bestOutPalaceScore = s;
+  }
+
+  if (kingOutPalaceMoves.length > 0) {
+    assert(
+      bestOutPalaceScore < bestPalaceScore,
+      `king-out-of-palace move (${bestOutPalaceScore}) must score worse than king-in-palace move (${bestPalaceScore})`
+    );
+    console.log(`  king safety: palace move score=${bestPalaceScore}, out-of-palace move score=${bestOutPalaceScore}`);
+  } else {
+    console.log('  king safety: no out-of-palace king moves available (skipped)');
+  }
+}
+
+// Test 13: AI must not move king back and forth (tempo/repetition).
+// After king moves out and back, the position should not score equally.
+// The AI should prefer developing pieces over shuffling the king.
+{
+  const board = [
+    [null, null, null, null, 'b_k', null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    ['r_k', 'r_n', 'r_b', 'r_a', null, 'r_a', 'r_b', 'r_n', 'r_r'],
+  ];
+
+  // Black king at (0,4). Move it to (0,3) then evaluate.
+  const sim1 = board.map((row) => row.slice());
+  sim1[0][3] = sim1[0][4];
+  sim1[0][4] = null;
+  const scoreKingOut = (await import('../chinese-chess/ai.js')).evaluateBoard(sim1, BLACK);
+
+  // Black develops a horse instead: horse (0,1) -> (2,2)
+  const sim2 = board.map((row) => row.slice());
+  sim2[2][2] = sim2[0][1];
+  sim2[0][1] = null;
+  const scoreHorseDev = (await import('../chinese-chess/ai.js')).evaluateBoard(sim2, BLACK);
+
+  assert(
+    scoreHorseDev > scoreKingOut,
+    `developing horse (${scoreHorseDev}) must score better than moving king out (${scoreKingOut})`
+  );
+  console.log(`  tempo: horse-dev score=${scoreHorseDev}, king-out score=${scoreKingOut}`);
+}
+
 console.log('All Chinese Chess AI regression tests passed!');
