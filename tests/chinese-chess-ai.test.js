@@ -2,7 +2,7 @@
 // Regression tests for Chinese Chess AI (chinese-chess/ai.js).
 // Covers user feedback #3: AI too weak, misses killing moves, strange moves.
 
-import { findBestMove } from '../chinese-chess/ai.js';
+import { findBestMove, DIFFICULTY } from '../chinese-chess/ai.js';
 import {
   getInitialBoard,
   getAllLegalMoves,
@@ -279,6 +279,63 @@ console.log('Running Chinese Chess AI regression tests...');
   );
   assert(ok, `Black response must be legal: ${JSON.stringify(move)}`);
   console.log(`  Black response: ${JSON.stringify(move)}`);
+}
+
+// Test 10: Easy mode must not hang pieces for free.
+// Red rook at (7,4) is en prise to black cannon at (0,4) with screen at (3,4).
+// Red king at (7,0) — NOT on column 4 — so moving the rook off the file is legal
+// and saves it. Easy AI must move or defend the rook, not abandon it.
+{
+  const board = [
+    [null, null, null, null, 'b_c', null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, 'b_a', null, null, null, null], // screen for cannon
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null, null],
+    [null, null, null, null, 'r_r', null, null, null, null], // red rook en prise
+    [null, null, null, null, null, null, null, null, null],
+    ['r_r', 'r_n', 'r_b', 'r_a', null, 'r_a', 'r_b', 'r_n', 'r_r'], // king at (7,0), NOT on col 4
+  ];
+  const move = await findBestMove(board, RED, 'easy', []);
+  assert(move && move.from && move.to, 'easy AI returns a move');
+  const legal = getAllLegalMoves(board, RED);
+  const ok = legal.some(
+    (l) =>
+      l.from.row === move.from.row &&
+      l.from.col === move.from.col &&
+      l.to.row === move.to.row &&
+      l.to.col === move.to.col
+  );
+  assert(ok, `easy AI returned an illegal move: ${JSON.stringify(move)}`);
+
+  // Simulate the AI move, then check if black can capture the rook at (7,4) for free.
+  const temp = board.map((row) => row.slice());
+  temp[move.to.row][move.to.col] = temp[move.from.row][move.from.col];
+  temp[move.from.row][move.from.col] = null;
+  const blackCaptures = getAllLegalMoves(temp, BLACK);
+  const canCaptureRook = blackCaptures.some(
+    (m) => temp[m.to.row][m.to.col] === 'r_r' && m.to.row === 7 && m.to.col === 4
+  );
+  assert(!canCaptureRook, `easy AI must not leave rook at (7,4) en prise for free`);
+  console.log(`  easy AI safe move: ${move.from.row},${move.from.col} → ${move.to.row},${move.to.col}`);
+}
+
+// Test 11: Difficulty is identified by search depth.
+// Easy < Medium < Hard with clear separation.
+{
+  const depths = {
+    easy:   DIFFICULTY.easy.maxDepth,
+    medium: DIFFICULTY.medium.maxDepth,
+    hard:   DIFFICULTY.hard.maxDepth,
+  };
+  assert(depths.easy < depths.medium, `easy depth ${depths.easy} should be < medium ${depths.medium}`);
+  assert(depths.medium < depths.hard, `medium depth ${depths.medium} should be < hard ${depths.hard}`);
+  assert(depths.easy <= 3, `easy maxDepth should be ≤ 3 for shallow thinking, got ${depths.easy}`);
+  assert(depths.medium <= 5, `medium maxDepth should be ≤ 5, got ${depths.medium}`);
+  assert(depths.hard >= 6, `hard maxDepth should be ≥ 6, got ${depths.hard}`);
+  console.log(`  depths: easy=${depths.easy}, medium=${depths.medium}, hard=${depths.hard}`);
 }
 
 console.log('All Chinese Chess AI regression tests passed!');
