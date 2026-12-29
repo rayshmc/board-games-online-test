@@ -1,6 +1,6 @@
 // #region Lobby room list: realtime browser, stale-room cleanup and creation (parameterized)
 import {
-  ref, get, remove, onValue, push, set
+  ref, get, remove, onValue, push, set, runTransaction
 } from 'firebase/database';
 import { getDb, getSession, getConfig, ONLINE_WINDOW_MS, PRESENCE_RETENTION_MS, ROOM_OWNER_GRACE_MS, ROOM_CREATE_GRACE_MS, ROOM_STALE_MS } from './online-context.js';
 import { roomBelongsToGame } from './online-paths.js';

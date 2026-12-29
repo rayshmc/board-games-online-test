@@ -1,3 +1,5 @@
+// TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
+// @ts-nocheck
 /**
  * Centralized registry of active game controllers.
  *

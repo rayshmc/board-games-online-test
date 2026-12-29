@@ -345,7 +345,7 @@ function showAdminDashboard() {
   if (!adminTabListenersAttached) {
     document.querySelectorAll('#view-admin-panel .admin-tab').forEach(btn => {
       btn.addEventListener('click', () => {
-        const tab = btn.dataset.tab;
+        const tab = /** @type {HTMLElement} */ (btn).dataset.tab;
         if (tab) renderAdminTab(tab);
       });
     });
@@ -357,7 +357,7 @@ function showAdminDashboard() {
 async function renderAdminTab(tab) {
   // 切換分頁按鈕狀態
   document.querySelectorAll('#view-admin-panel .admin-tab').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tab === tab);
+    btn.classList.toggle('active', /** @type {HTMLElement} */ (btn).dataset.tab === tab);
   });
   // 切換分頁面板
   document.querySelectorAll('#view-admin-panel .admin-tab-panel').forEach(panel => {
@@ -926,9 +926,13 @@ btnBackMenu.addEventListener('click', async () => {
       if (typeof hook === 'function') hook();
       showOnlineLobby();
     } else {
-      // Local board (hotseat or PvE): stop a queued AI reply before leaving.
-      if (activeChessGame && typeof activeChessGame.cancelPendingAI === 'function') {
-        activeChessGame.cancelPendingAI();
+      // Local board (hotseat or PvE): stop a queued AI reply and tear down
+      // listeners before leaving so no canvas/resize/button handlers leak.
+      if (activeChessGame) {
+        if (typeof activeChessGame.cancelPendingAI === 'function') {
+          activeChessGame.cancelPendingAI();
+        }
+        gameRegistry.teardown('chess');
       }
       showChessModeMenu();
     }
@@ -1070,8 +1074,8 @@ if (btnAdminLogin) {
 }
 // 新增管理員
 const btnAdminAdd = document.getElementById('btn-admin-add');
-const adminNewEmail = document.getElementById('admin-new-email');
-const adminAddMsg = document.getElementById('admin-add-msg');
+const adminNewEmail = /** @type {HTMLInputElement | null} */ (document.getElementById('admin-new-email'));
+const adminAddMsg = /** @type {HTMLElement | null} */ (document.getElementById('admin-add-msg'));
 if (btnAdminAdd) {
   btnAdminAdd.addEventListener('click', async () => {
     const email = (adminNewEmail ? adminNewEmail.value : '').trim();

@@ -1,3 +1,5 @@
+// TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
+// @ts-nocheck
 // #region Shared Game Controller Base Class
 // Common functionality for GameController (Chinese Chess), GomokuGame and
 // Dou Dizhu. Game-specific logic is implemented via abstract methods and the

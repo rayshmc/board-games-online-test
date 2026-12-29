@@ -35,6 +35,15 @@ export class GameController extends GameBase {
     this._aiTimer = null;     // pending "AI is thinking" timeout id
     this._aiThinking = false;
 
+    // Phase 3: AI search runs in a Web Worker when available so the board
+    // stays interactive during "電腦思考中…". Falls back to the synchronous
+    // main-thread search wherever workers are unavailable (GAS inline sandbox,
+    // jsdom tests) or when the worker fails/times out.
+    this._aiWorker = null;
+    this._aiWorkerFailed = false;
+    this._aiRequestId = 0;
+    this._aiPending = null;   // { id, resolve, reject, timer }
+
     // Position history for repetition detection (threefold repetition rule)
     this.positionHistory = [];
 
@@ -99,17 +108,121 @@ export class GameController extends GameBase {
     this._aiThinking = true;
     this.updateStatus();
 
-    const thinkDelay = this.aiDifficulty === 'easy' ? 240 : 360;
+    const thinkDelay = (this.aiDifficulty === 'easy' || this.aiDifficulty === 'beginner') ? 240 : 360;
     this._aiTimer = setTimeout(() => {
       this._aiTimer = null;
       this.aiMove();
     }, thinkDelay);
   }
 
+  // ============================================================
+  // AI WORKER (Phase 3) — off-thread search with sync fallback
+  // ============================================================
+
+  _getAiWorker() {
+    if (this._aiWorkerFailed) return null;
+    if (this._aiWorker) return this._aiWorker;
+    if (typeof Worker === 'undefined') {
+      this._aiWorkerFailed = true;
+      return null;
+    }
+    try {
+      const worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = (event) => {
+        const data = event.data || {};
+        const pending = this._aiPending;
+        if (!pending || data.id !== pending.id) return; // stale reply — drop
+        this._clearAiPending();
+        pending.resolve(data);
+      };
+      worker.onerror = (event) => {
+        const pending = this._aiPending;
+        this._aiWorkerFailed = true;
+        this._destroyAiWorker();
+        if (pending) {
+          this._clearAiPending();
+          pending.reject({ workerError: event && event.message ? event.message : 'worker error' });
+        }
+      };
+      this._aiWorker = worker;
+      return worker;
+    } catch (err) {
+      // Worker construction unavailable (GAS inline sandbox, old browsers).
+      this._aiWorkerFailed = true;
+      return null;
+    }
+  }
+
+  _clearAiPending() {
+    if (this._aiPending && this._aiPending.timer) {
+      clearTimeout(this._aiPending.timer);
+    }
+    this._aiPending = null;
+  }
+
+  // Sends a search request to the worker; resolves with { move } / { error }.
+  // A wedged worker (no reply within the timeout) is terminated and the
+  // controller falls back to the synchronous search permanently.
+  _requestWorkerMove(payload, timeoutMs) {
+    const worker = this._getAiWorker();
+    if (!worker) return Promise.reject({ workerUnavailable: true });
+    const id = ++this._aiRequestId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const pending = this._aiPending;
+        this._aiWorkerFailed = true;
+        this._destroyAiWorker();
+        if (pending && pending.id === id) {
+          this._clearAiPending();
+          reject({ timeout: true });
+        }
+      }, timeoutMs);
+      this._aiPending = { id, resolve, reject, timer };
+      worker.postMessage({ id, ...payload });
+    });
+  }
+
+  _destroyAiWorker() {
+    this._clearAiPending();
+    if (this._aiWorker) {
+      try { this._aiWorker.terminate(); } catch (_) { /* already gone */ }
+      this._aiWorker = null;
+    }
+  }
+
+  // Compute the AI move: worker first, synchronous fallback on any failure
+  // (unavailable / error / timeout). Cancellation propagates so aiMove can
+  // return silently without triggering the fallback.
+  async _computeAiMove() {
+    const payload = {
+      board: this.board.map((row) => row.slice()),
+      color: this.turn,
+      difficulty: this.aiDifficulty,
+      history: this.positionHistory.slice()
+    };
+    const worker = this._getAiWorker();
+    if (worker) {
+      try {
+        const result = await this._requestWorkerMove(payload, 6000);
+        if (result && result.error) throw new Error(result.error);
+        return result ? result.move : null;
+      } catch (err) {
+        if (err && err.cancelled) throw err;
+        console.error('AI worker search failed, falling back to main thread:', err);
+      }
+    }
+    return findBestMove(payload.board, payload.color, payload.difficulty, payload.history);
+  }
+
   cancelPendingAI() {
     if (this._aiTimer) {
       clearTimeout(this._aiTimer);
       this._aiTimer = null;
+    }
+    if (this._aiPending) {
+      const pending = this._aiPending;
+      this._clearAiPending();
+      pending.reject({ cancelled: true });
     }
     this._aiThinking = false;
   }
@@ -121,8 +234,9 @@ export class GameController extends GameBase {
 
     let move = null;
     try {
-      move = await findBestMove(this.board, this.turn, this.aiDifficulty, this.positionHistory);
+      move = await this._computeAiMove();
     } catch (err) {
+      if (err && err.cancelled) return;
       console.error('AI move calculation failed:', err);
     }
 
@@ -132,6 +246,14 @@ export class GameController extends GameBase {
       // are shown even though the AI never made a move.
       this.checkGameState();
       this.updateStatus();
+      if (!this.isGameOver) {
+        // The search failed (returned null or threw) on a NON-terminal
+        // position — the AI still has legal moves but couldn't pick one.
+        // Without this, the game freezes: it's still the AI's turn,
+        // handleClick() blocks human input, and nothing reschedules the AI.
+        // Reschedule so the AI retries instead of leaving the match stuck.
+        this.scheduleAIMoveIfNeeded();
+      }
       return;
     }
 
@@ -503,6 +625,12 @@ export class GameController extends GameBase {
     this.autoFlipEnabled = false;
     this.selected = null;
 
+    // Defensive: ensure a fresh PvE match isn't stained by a previous
+    // game-over state if configureAI() is ever reused on an existing
+    // controller (currently always called on a fresh GameController).
+    this.isGameOver = false;
+    this.clearOverlay();
+
     this.resetGameSpecificState();
 
     this.updateStatus();
@@ -528,8 +656,11 @@ export class GameController extends GameBase {
     this.render();
   }
 
-  // Clean up audio context on teardown
+  // Clean up audio context + AI worker on teardown
   cleanupAudio() {
+    // Worker termination must happen on teardown so a discarded controller
+    // (game switch / back to menu) never leaves a search thread running.
+    this._destroyAiWorker();
     sounds.cleanup();
   }
 }

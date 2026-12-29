@@ -1261,9 +1261,7 @@ body:not(.online-chess):not(.online-gomoku) #btn-draw-gomoku {
   .view-section { padding: var(--space-xs); gap: var(--space-xs); }
   .game-wrapper,
   .gomoku-game-wrapper { gap: 0; padding: 0; }
-  .board-and-record .move-record-panel { 
-    /* Keep move record accessible on narrow screens; it's already collapsed above board in flex layout */
-  }
+  /* Keep move record accessible on narrow screens; it's already collapsed above board in flex layout - no overrides needed (empty ruleset removed for CSS lint) */
 }
 @media (max-width: 28rem) {
   :root {

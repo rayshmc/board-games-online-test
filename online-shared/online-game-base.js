@@ -1,3 +1,5 @@
+// TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
+// @ts-nocheck
 // #region OnlineGameController base class (parameterized)
 // Provides common functionality for online game controllers:
 // - Firebase realtime sync

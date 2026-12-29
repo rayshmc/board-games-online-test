@@ -95,8 +95,12 @@ export function showToast(message, durationMs = 2600) {
 }
 
 class GomokuGame extends GameBase {
-  constructor() {
+  // swap2 accepted for the planned Swap2 opening feature; currently stashed
+  // only (initGomokuGame(swap2) already forwards it).
+  constructor(swap2 = false) {
     super();
+
+    this.swap2 = swap2;
 
     this.canvas = document.getElementById(this.getCanvasId());
     this.renderer = this.createRenderer(this.canvas);

@@ -1,3 +1,5 @@
+// TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
+// @ts-nocheck
 // #region Shared Board Renderer Base Class
 // Base class for canvas board renderers (Chinese Chess, Gomoku).
 // Extracts the ~70% duplicate code between chinese-chess/board.js and

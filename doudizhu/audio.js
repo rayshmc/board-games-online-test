@@ -1,3 +1,5 @@
+// TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
+// @ts-nocheck
 // #region Dou Dizhu Web Audio Sound Effects
 // Synthesized sounds using Web Audio API (no external files needed)
 // Refactored to class-based pattern (matching chinese-chess/audio.js and

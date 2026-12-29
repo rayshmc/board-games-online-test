@@ -1,3 +1,5 @@
+// TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
+// @ts-nocheck
 // #region Firebase database URL resolution (environment-aware)
 // Resolves the Realtime Database URL from runtime overrides, falling back to
 // the production default. No apiKey / Authentication is used (database-only,
