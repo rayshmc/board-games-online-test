@@ -567,7 +567,9 @@ export function createRoomsModule(config) {
 
   async function enterRoom(roomId) {
     const session = getSession();
-    if (!await checkMode(onlineMode(config.gamePrefix)) || session !== getSession() || !session.username) return;
+    // createNewRoom already checked before writing and assigned this room ID.
+    if (!roomId || (session.roomId !== roomId && !await checkMode(onlineMode(config.gamePrefix)))) return;
+    if (session !== getSession() || !session.username || (session.roomId && session.roomId !== roomId)) return;
     session.roomId = roomId;
     session.role = null;
     session.spectatorEntryActive = false;

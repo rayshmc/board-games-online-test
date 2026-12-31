@@ -16,7 +16,7 @@ import {
   kickUser,
   ADMIN_OWNER_EMAIL
 } from './online-shared/online-admin.js';
-import { initOnlineContext, getDb } from './online-shared/online-context.js';
+import { initOnlineContext, getDb, getSession } from './online-shared/online-context.js';
 import { ref, onChildAdded, remove as fbRemove } from 'firebase/database';
 // CODE GUARD: GameRegistry and error boundary must exist as source files, not
 // just bundled artifacts. See ISSUES.md "Missing Source Files: GameRegistry and
@@ -1233,8 +1233,14 @@ async function returnToOnlineLobby() {
   }
 }
 
+// Joining and taking a seat require fresh settings. Once the room has started,
+// every participant must receive the board, even with a stale menu snapshot.
+function canLaunchRoom(mode, room) {
+  return allowed(mode) || (room?.status === 'playing' && !!room.roomId && room.roomId === getSession().roomId);
+}
+
 async function launchOnlineChessInner(roomData, userId, role) {
-  if (!allowed('online-pvp')) return;
+  if (!canLaunchRoom('online-pvp', roomData)) return;
   currentOnlineGame = 'chess';
   // Tear down every other game and any previous Chess controller (including a
   // fast rematch) before attaching the new controller's Firebase listeners.
@@ -1262,7 +1268,7 @@ const launchOnlineChess = withGameErrorBoundary('chess', launchOnlineChessInner,
 
 // ---- Online Gomoku ---------------------------------------------------------
 async function launchOnlineGomokuInner(roomData, userId, role) {
-  if (!allowed('gomoku-online-pvp')) return;
+  if (!canLaunchRoom('gomoku-online-pvp', roomData)) return;
   currentOnlineGame = 'gomoku';
   gameRegistry.switchTo('gomoku');
   gameRegistry.teardown('gomoku');
@@ -1287,7 +1293,7 @@ const launchOnlineGomoku = withGameErrorBoundary('gomoku', launchOnlineGomokuInn
 
 // ---- Online Dou Dizhu --------------------------------------------------------
 async function launchOnlineDouDizhuInner(roomData, userId, role) {
-  if (!allowed('doudizhu-online-pvp')) return;
+  if (!canLaunchRoom('doudizhu-online-pvp', roomData)) return;
   currentOnlineGame = 'doudizhu';
   gameRegistry.switchTo('doudizhu');
   gameRegistry.teardown('doudizhu');
