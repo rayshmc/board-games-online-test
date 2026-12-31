@@ -1,6 +1,6 @@
 // #region Lobby room list: realtime browser, stale-room cleanup and creation (parameterized)
 import {
-  ref, get, remove, onValue, push, set, runTransaction
+  ref, get, remove, onValue, push, set
 } from 'firebase/database';
 import { getDb, getSession, getConfig, ONLINE_WINDOW_MS, PRESENCE_RETENTION_MS, ROOM_OWNER_GRACE_MS, ROOM_CREATE_GRACE_MS, ROOM_STALE_MS } from './online-context.js';
 import { roomBelongsToGame } from './online-paths.js';
@@ -176,24 +176,11 @@ export function createRoomListModule(config) {
   async function createNewRoom() {
     const session = getSession();
     if (!await checkMode(onlineMode(gamePrefix)) || session !== getSession() || !session.username || session.roomId) return;
-    let newRoomRef;
     try {
-      // Atomically allocate the next table number using a Firebase transaction.
-      // This prevents race conditions where two clients simultaneously read the
-      // same maxTableNum and create rooms with duplicate table number suffixes.
-      const counterRef = ref(getDb(), `${paths.rooms}/_tableCounter`);
-      const counterResult = await runTransaction(counterRef, (current) => {
-        return (current || 0) + 1;
-      });
-      const nextTableNum = counterResult.snapshot.val();
-      const tableNumberStr = String(nextTableNum).padStart(3, '0');
-
-      const roomsRef = ref(getDb(), paths.rooms);
-      const newRoomRef = push(roomsRef);
+      const newRoomRef = push(ref(getDb(), paths.rooms));
       session.roomId = newRoomRef.key;
-
       await set(newRoomRef, {
-        roomName: `${roomDisplayPrefix} #${tableNumberStr}`,
+        roomName: `${roomDisplayPrefix} #${session.roomId.slice(-6)}`,
         game: gamePrefix,
         hostId: session.userId,
         [seatLabels.PLAYER_1]: null,
