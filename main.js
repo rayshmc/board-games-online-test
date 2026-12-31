@@ -1032,12 +1032,15 @@ if (adminLoginModal) {
 }
 
 // 登入彈窗：以 Google 帳號驗證管理員
-const ADMIN_SIGNIN_POPUP_URL = 'https://board-games-online-65a0c.web.app/signin.html';
+const ADMIN_SIGNIN_POPUP_URL = 'https://board-games-online-65a0c.web.app/signin.html?v=1.2.4';
 
 window.addEventListener('message', async event => {
   if (!adminPopup || event.source !== adminPopup || event.origin !== new URL(ADMIN_SIGNIN_POPUP_URL).origin ||
       event.data?.type !== 'admin-credential') return;
   const credential = event.data.credential;
+  adminPopup.postMessage({type:'admin-received'}, event.origin);
+  adminLoginError.textContent = '正在驗證管理員身分…';
+  adminLoginError.classList.remove('hidden');
   try {
     const {email: googleEmail, canEdit} = await verifyAdmin(credential);
     if (!googleEmail) throw new Error('Google verification failed');
