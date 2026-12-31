@@ -1042,7 +1042,14 @@ window.addEventListener('message', async event => {
   adminLoginError.textContent = '正在驗證管理員身分…';
   adminLoginError.classList.remove('hidden');
   try {
-    const {email: googleEmail, canEdit} = await verifyAdmin(credential);
+    const {email: googleEmail, canEdit, error} = await verifyAdmin(credential);
+    if (adminPopup !== event.source) return;
+    if (error) {
+      adminLoginError.textContent = error === 'GAS_AUTH_REQUIRED'
+        ? '伺服器尚未取得 Google 授權，請通知擁有者在 Apps Script 完成授權。'
+        : 'Google 帳號驗證失敗，請稍後再試。';
+      return;
+    }
     if (!googleEmail) throw new Error('Google verification failed');
     const ok = await isAdmin(googleEmail);
     if (adminPopup !== event.source) return;

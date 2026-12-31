@@ -30,7 +30,7 @@ async function pagesRequest(body = undefined) {
   const response = body ? await fetch(endpoint, {method: 'POST', body: JSON.stringify(body)})
     : await fetch(endpoint + '?availability=1', {cache:'no-store'});
   const result = await response.json();
-  if (!response.ok || result.error) throw new Error('Apps Script request failed');
+  if (!response.ok || (result.error && body?.action !== 'login')) throw new Error('Apps Script request failed');
   return result;
 }
 
@@ -48,7 +48,8 @@ function applySettings(value) {
   settings = value;
   for (const card of document.querySelectorAll('.game-card[data-game], .mode-card[data-mode]')) {
     const id = card.getAttribute('data-game') || card.getAttribute('data-mode');
-    if (id === 'go') continue;
+    // Browsing modes is safe while the first settings request is pending.
+    if (id === 'go' || (!value && card.hasAttribute('data-game'))) continue;
     const button = card.querySelector('button');
     const off = !value || !isAvailable(id, value.disabled);
     card.classList.toggle('disabled', off);
