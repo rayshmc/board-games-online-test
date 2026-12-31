@@ -1,7 +1,7 @@
 ﻿// #region CELL 1: 路由管理與畫面切換控制
 // Firebase initializes lazily when the first online module is imported.
 import './shared/firebase-shim.js';
-import { initAvailability, allowed, checkMode } from './shared/game-availability.js';
+import { initAvailability, allowed, checkMode, verifyAdmin, setOwnerCredential } from './shared/game-availability.js';
 import { GameRegistry } from './shared/game-registry.js';
 import { withGameErrorBoundary, installGlobalErrorHandlers } from './shared/error-boundary.js';
 import {
@@ -16,8 +16,7 @@ import {
   kickUser,
   ADMIN_OWNER_EMAIL
 } from './online-shared/online-admin.js';
-import { initOnlineContext, getDb, getSession } from './online-shared/online-context.js';
-import { ref, onChildAdded, remove as fbRemove } from 'firebase/database';
+import { initOnlineContext, getSession } from './online-shared/online-context.js';
 // CODE GUARD: GameRegistry and error boundary must exist as source files, not
 // just bundled artifacts. See ISSUES.md "Missing Source Files: GameRegistry and
 // ErrorBoundary imported but not in source tree". If these imports ever fail,
@@ -47,42 +46,11 @@ Stack: ${stack}` : '');
   // Could be extended to send to error tracking service (Sentry, etc.)
 }
 
-// Admin login Firebase DB bridge: popup writes ID token here, main app listens and verifies.
-// Works around Cross-Origin-Opener-Policy blocking postMessage between web.app and script.google.com.
-let adminLoginUnsubscribe = null;
-
-function startAdminLoginListener() {
-  const db = getDb();
-  const adminLoginRef = ref(db, 'admin_login');
-  adminLoginUnsubscribe = onChildAdded(adminLoginRef, async (snapshot) => {
-    const entry = snapshot.val();
-    if (!entry || !entry.email) {
-      fbRemove(snapshot.ref);
-      return;
-    }
-    const key = snapshot.key;
-    console.log('[main.js] admin_login entry received, checking admin whitelist for:', entry.email);
-    try {
-      await admitAdminByEmail(entry.email);
-      console.log('[main.js] admitAdminByEmail completed for:', entry.email);
-    } catch (err) {
-      console.error('[main.js] admitAdminByEmail threw:', err);
-      if (adminLoginError) {
-        adminLoginError.textContent = '登入處理失敗，請稍後再試。';
-        adminLoginError.classList.remove('hidden');
-      }
-    } finally {
-      // Remove entry to prevent reprocessing
-      try { fbRemove(ref(db, 'admin_login/' + key)); } catch (_) {}
-    }
-  });
-}
-
-function stopAdminLoginListener() {
-  if (adminLoginUnsubscribe) {
-    adminLoginUnsubscribe();
-    adminLoginUnsubscribe = null;
-  }
+let adminPopup = null;
+function clearAdmin() {
+  adminPopup = null;
+  currentAdminEmail = null;
+  setOwnerCredential(null);
 }
 
 /**
@@ -243,7 +211,7 @@ function showMainLobby() {
   btnBackMenu.classList.add('hidden');
   document.body.classList.remove('online-chess', 'online-gomoku', 'online-doudizhu');
   if (btnAdminEntry) btnAdminEntry.classList.remove('hidden');
-  stopAdminLoginListener();
+  clearAdmin();
 }
 
 function showChessModeMenu() {
@@ -333,10 +301,9 @@ async function showAdminPanel() {
   if (btnAdminEntry) btnAdminEntry.classList.add('hidden');
   // Admin panel stays hidden until successful login (shown in showAdminDashboard)
   btnBackMenu.classList.add('hidden');
-  currentAdminEmail = null;
+  clearAdmin();
   if (adminLoginModal) adminLoginModal.classList.remove('hidden');
   if (adminLoginError) adminLoginError.classList.add('hidden');
-  startAdminLoginListener();
 }
 
 // 以目前登入的管理員身分顯示管理後台儀表板。
@@ -1031,7 +998,6 @@ if (btnAdminEntry) {
 // 管理後台「返回」：回主選單
 if (btnAdminBack) {
   btnAdminBack.addEventListener('click', () => {
-    currentAdminEmail = null;
     if (adminPanelEl) adminPanelEl.classList.add('hidden');
     showMainLobby();
   });
@@ -1040,7 +1006,7 @@ if (btnAdminBack) {
 // 管理後台「登出」：重回登入視窗
 if (btnAdminLogout) {
   btnAdminLogout.addEventListener('click', () => {
-    currentAdminEmail = null;
+    clearAdmin();
     if (adminPanelEl) adminPanelEl.classList.add('hidden');
     if (adminLoginModal) adminLoginModal.classList.remove('hidden');
     if (adminLoginError) adminLoginError.classList.add('hidden');
@@ -1066,15 +1032,17 @@ if (adminLoginModal) {
 }
 
 // 登入彈窗：以 Google 帳號驗證管理員
-// 優先使用 Google Identity Services（需設定 google-oauth-client-id），否則退回 GAS 伺服器身分（僅部署者可用）。
 const ADMIN_SIGNIN_POPUP_URL = 'https://board-games-online-65a0c.web.app/signin.html';
 
-async function admitAdminByEmail(googleEmail) {
-  console.log('[main.js] admitAdminByEmail called with:', googleEmail);
+window.addEventListener('message', async event => {
+  if (!adminPopup || event.source !== adminPopup || event.origin !== new URL(ADMIN_SIGNIN_POPUP_URL).origin ||
+      event.data?.type !== 'admin-credential') return;
+  const credential = event.data.credential;
   try {
-    console.log('[main.js] calling isAdmin');
+    const {email: googleEmail, canEdit} = await verifyAdmin(credential);
+    if (!googleEmail) throw new Error('Google verification failed');
     const ok = await isAdmin(googleEmail);
-    console.log('[main.js] isAdmin result:', ok);
+    if (adminPopup !== event.source) return;
     if (!ok) {
       if (adminLoginError) {
         adminLoginError.textContent = '這個 Google 帳號不是管理員，請向系統擁有者申請加入。';
@@ -1083,6 +1051,8 @@ async function admitAdminByEmail(googleEmail) {
       return;
     }
     currentAdminEmail = googleEmail;
+    adminPopup = null;
+    setOwnerCredential(canEdit && googleEmail === ADMIN_OWNER_EMAIL ? credential : null);
     if (adminLoginError) adminLoginError.classList.add('hidden');
     showAdminDashboard();
   } catch (err) {
@@ -1092,14 +1062,15 @@ async function admitAdminByEmail(googleEmail) {
       adminLoginError.classList.remove('hidden');
     }
   }
-}
+});
 
-// Listen for ID token from the Firebase Hosting sign-in popup.
-// Admin login uses Firebase DB bridge (admin_login path) instead of postMessage,
-// because Cross-Origin-Opener-Policy blocks cross-origin postMessage.
 if (btnAdminLogin) {
   btnAdminLogin.addEventListener('click', () => {
-    window.open(ADMIN_SIGNIN_POPUP_URL, 'admin-signin', 'width=500,height=700,noreferrer');
+    adminPopup = window.open(`${ADMIN_SIGNIN_POPUP_URL}#admin=${location.origin}`, '_blank', 'width=500,height=700');
+    if (!adminPopup) {
+      adminLoginError.textContent = '請允許彈出式視窗後再試。';
+      adminLoginError.classList.remove('hidden');
+    }
   });
 }
 // 新增管理員

@@ -15,6 +15,32 @@ function runner() {
   return /** @type {any} */ (window).google?.script?.run;
 }
 
+const endpoint = 'https://script.google.com/macros/s/AKfycbyVrIlWWoqjBDhYNmb--JdA89P1R_E0hskb7VUUSWok15f4zuqUu2JyNa1bCCohWijaIQ/exec';
+const onPages = typeof location !== 'undefined' && location.origin === 'https://rayshmc.github.io';
+let ownerCredential;
+
+export function setOwnerCredential(value) {
+  ownerCredential = value;
+  document.querySelector('[data-tab="games"]').classList.toggle('hidden', !value);
+  document.querySelector('#admin-panel-games').classList.remove('active');
+  document.querySelector('#availability-form fieldset').setAttribute('disabled', '');
+}
+
+async function pagesRequest(body = undefined) {
+  const response = body ? await fetch(endpoint, {method: 'POST', body: JSON.stringify(body)})
+    : await fetch(endpoint + '?availability=1', {cache:'no-store'});
+  const result = await response.json();
+  if (!response.ok || result.error) throw new Error('Apps Script request failed');
+  return result;
+}
+
+export function verifyAdmin(credential) {
+  if (!runner()) return pagesRequest({action:'login', credential});
+  return new Promise((resolve, reject) => {
+    runner().withSuccessHandler(resolve).withFailureHandler(reject).verifyIdToken(credential);
+  });
+}
+
 let settings;
 let pending;
 
@@ -37,13 +63,14 @@ function applySettings(value) {
 
 // Share concurrent reads. A save supersedes any older in-flight read.
 function syncSettings(disabled = undefined) {
-  if (!runner()) return Promise.resolve({disabled: [], canEdit: false});
+  if (!runner() && !onPages) return Promise.resolve({disabled: [], canEdit: false});
   if (pending && !disabled) return pending;
-  const request = new Promise((resolve, reject) => {
+  const readOrSave = !runner() ? pagesRequest(disabled ? {action:'save', disabled, credential:ownerCredential} : undefined) : new Promise((resolve, reject) => {
     const api = runner().withSuccessHandler(resolve).withFailureHandler(reject);
-    if (disabled) api.saveGameAvailability(disabled);
+    if (disabled) api.saveGameAvailability(disabled, ownerCredential);
     else api.getGameAvailability();
-  }).then(value => pending === request ? applySettings(value) : settings)
+  });
+  const request = readOrSave.then(value => pending === request ? applySettings(value) : settings)
     .finally(() => { if (pending === request) pending = null; });
   pending = request;
   return request;
@@ -80,10 +107,11 @@ export function initAvailability() {
   function reset() {
     for (const [id, input] of inputs) input.checked = !settings.disabled.includes(id);
     for (const game of Object.keys(games)) inputs.get(game).onchange();
-    fieldset.disabled = !settings.canEdit;
-    status.textContent = settings.canEdit ? '' : '僅限以部署者的 Google 帳號登入後儲存設定。';
+    fieldset.disabled = !ownerCredential;
+    status.textContent = '';
   }
   document.querySelector('[data-tab="games"]').addEventListener('click', async () => {
+    if (!ownerCredential) return;
     fieldset.disabled = true;
     status.textContent = '載入中…';
     try { applySettings(await syncSettings()); reset(); }
@@ -92,16 +120,16 @@ export function initAvailability() {
   form.onreset = event => { event.preventDefault(); reset(); };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (fieldset.disabled) return;
+    if (fieldset.disabled || !ownerCredential) return;
     fieldset.disabled = true;
     status.textContent = '儲存中…';
     try {
       await syncSettings([...inputs.keys()].filter(id => !inputs.get(id).checked));
       status.textContent = '已儲存設定。';
-    } catch { status.textContent = '儲存失敗，請確認帳號後再試。'; }
-    finally { fieldset.disabled = false; }
+    } catch { status.textContent = '儲存失敗，請重新登入後再試。'; }
+    finally { fieldset.disabled = !ownerCredential; }
   };
-  if (!runner()) return;
+  if (!runner() && !onPages) return;
   applySettings(null);
   const refresh = () => {
     if (!document.hidden) syncSettings().catch(() => {
@@ -115,7 +143,7 @@ export function initAvailability() {
 }
 
 export function allowed(id) {
-  return !runner() || (!!settings && isAvailable(id, settings.disabled));
+  return (!runner() && !onPages) || (!!settings && isAvailable(id, settings.disabled));
 }
 
 export async function checkMode(id) {
