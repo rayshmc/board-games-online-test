@@ -1,6 +1,7 @@
 ﻿// #region CELL 1: 路由管理與畫面切換控制
 // Firebase initializes lazily when the first online module is imported.
 import './shared/firebase-shim.js';
+import { initAvailability, allowed, checkMode } from './shared/game-availability.js';
 import { GameRegistry } from './shared/game-registry.js';
 import { withGameErrorBoundary, installGlobalErrorHandlers } from './shared/error-boundary.js';
 import {
@@ -849,9 +850,21 @@ const launchGomokuLocalPvP = withGameErrorBoundary('gomoku', launchGomokuLocalPv
 
 // #endregion
 // #region CELL 3: 事件綁定與路由監聽
+initAvailability();
+// A restart begins another match even when the player stays on the board.
+for (const [game, button] of [['chess', 'btn-restart'], ['gomoku', 'btn-gomoku-restart'], ['doudizhu', 'btn-doudizhu-restart']]) {
+  document.getElementById(button)?.addEventListener('click', async event => {
+    const controller = gameRegistry.get(game);
+    if (!controller || controller.roomId || !/** @type {any} */ (window).google?.script?.run) return;
+    event.stopImmediatePropagation();
+    const mode = (game === 'chess' ? '' : `${game}-`) + (controller.isPvE?.() ? 'local-pve' : 'local-pvp');
+    if (await checkMode(mode) && gameRegistry.get(game) === controller) controller.restart();
+  }, true);
+}
 document.querySelectorAll('.game-card').forEach(cardEl => {
   const card = /** @type {HTMLElement} */ (cardEl);
   card.addEventListener('click', () => {
+    if (card.classList.contains('disabled')) return;
     if (card.dataset.game === 'chinese-chess') {
       showChessModeMenu();
     } else if (card.dataset.game === 'doudizhu') {
@@ -867,6 +880,7 @@ document.querySelectorAll('.mode-card').forEach(cardEl => {
   card.addEventListener('click', async () => {
     if (card.classList.contains('disabled')) return;
     const modeType = card.dataset.mode;
+    if (!await checkMode(modeType) || card.closest('.hidden')) return;
     if (modeType === 'local-pvp') {
       await cleanupCurrentOnlineGame();
       launchChineseChessLocalPvP();
@@ -1179,6 +1193,8 @@ if (aiDifficultyModal) {
       const isDouDizhu = !!window.__pendingDouDizhuPvE;
       window.__pendingDouDizhuPvE = false;
       hideAiDifficultyModal();
+      if (!await checkMode(isDouDizhu ? 'doudizhu-local-pve' : 'local-pve') ||
+          document.getElementById(isDouDizhu ? 'doudizhu-mode-menu' : 'chess-mode-menu')?.classList.contains('hidden')) return;
       await cleanupCurrentOnlineGame();
       if (isDouDizhu) {
         launchDouDizhuLocalPvE(difficulty);
@@ -1218,6 +1234,7 @@ async function returnToOnlineLobby() {
 }
 
 async function launchOnlineChessInner(roomData, userId, role) {
+  if (!allowed('online-pvp')) return;
   currentOnlineGame = 'chess';
   // Tear down every other game and any previous Chess controller (including a
   // fast rematch) before attaching the new controller's Firebase listeners.
@@ -1245,6 +1262,7 @@ const launchOnlineChess = withGameErrorBoundary('chess', launchOnlineChessInner,
 
 // ---- Online Gomoku ---------------------------------------------------------
 async function launchOnlineGomokuInner(roomData, userId, role) {
+  if (!allowed('gomoku-online-pvp')) return;
   currentOnlineGame = 'gomoku';
   gameRegistry.switchTo('gomoku');
   gameRegistry.teardown('gomoku');
@@ -1269,6 +1287,7 @@ const launchOnlineGomoku = withGameErrorBoundary('gomoku', launchOnlineGomokuInn
 
 // ---- Online Dou Dizhu --------------------------------------------------------
 async function launchOnlineDouDizhuInner(roomData, userId, role) {
+  if (!allowed('doudizhu-online-pvp')) return;
   currentOnlineGame = 'doudizhu';
   gameRegistry.switchTo('doudizhu');
   gameRegistry.teardown('doudizhu');

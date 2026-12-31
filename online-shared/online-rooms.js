@@ -9,6 +9,7 @@ import { getDb, getSession, getConfig, ROOM_STALE_MS } from './online-context.js
 import { createChatWidgets } from './chat.js';
 import { createNavigationModule } from './online-navigation.js';
 import { subscribeConnectionState } from './online-connection.js';
+import { checkMode, onlineMode } from '../shared/game-availability.js';
 
 export function createRoomsModule(config) {
   const { 
@@ -352,9 +353,11 @@ export function createRoomsModule(config) {
     resetRoomAfterGame(roomId);
   };
 
-  function joinSeat(role) {
+  async function joinSeat(role) {
     const session = getSession();
-    if (!session.roomId) return;
+    const roomId = session.roomId;
+    if (!roomId || !await checkMode(onlineMode(config.gamePrefix)) ||
+        session !== getSession() || session.roomId !== roomId) return;
 
     // Find seat key for this role
     const roleIndex = roles.indexOf(role);
@@ -562,8 +565,9 @@ export function createRoomsModule(config) {
     }
   }
 
-  function enterRoom(roomId) {
+  async function enterRoom(roomId) {
     const session = getSession();
+    if (!await checkMode(onlineMode(config.gamePrefix)) || session !== getSession() || !session.username) return;
     session.roomId = roomId;
     session.role = null;
     session.spectatorEntryActive = false;

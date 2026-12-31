@@ -4,6 +4,7 @@ import {
 } from 'firebase/database';
 import { getDb, getSession, getConfig, ONLINE_WINDOW_MS, PRESENCE_RETENTION_MS, ROOM_OWNER_GRACE_MS, ROOM_CREATE_GRACE_MS, ROOM_STALE_MS } from './online-context.js';
 import { roomBelongsToGame } from './online-paths.js';
+import { checkMode, onlineMode } from '../shared/game-availability.js';
 
 export function createRoomListModule(config) {
   const { paths, gamePrefix, roomDisplayPrefix, seatLabels, statusLabels, enterRoomFn, roleShort } = config;
@@ -174,6 +175,7 @@ export function createRoomListModule(config) {
 
   async function createNewRoom() {
     const session = getSession();
+    if (!await checkMode(onlineMode(gamePrefix)) || session !== getSession() || !session.username || session.roomId) return;
     let newRoomRef;
     try {
       // Atomically allocate the next table number using a Firebase transaction.

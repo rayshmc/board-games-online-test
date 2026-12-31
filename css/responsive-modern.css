@@ -1820,6 +1820,33 @@ body.online-doudizhu #btn-flip-toggle {
   display: block;
 }
 
+#availability-form fieldset {
+  border: 0;
+  min-inline-size: 0;
+  padding: 0;
+  margin: var(--space-md) 0;
+}
+#availability-form label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 2.75rem;
+  padding-inline-start: var(--space-lg);
+  cursor: pointer;
+}
+#availability-form label:first-child {
+  padding-inline-start: 0;
+  font-weight: bold;
+  color: var(--accent-gold);
+}
+#availability-form input[type="checkbox"] {
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+  accent-color: var(--accent-gold);
+}
+#availability-form label:has(input:disabled) { opacity: .65; cursor: default; }
+.availability-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-sm); }
+
 #view-admin-panel .admin-panel-section {
   background: var(--bg-card);
   border: 0.0625rem solid var(--border-primary);
