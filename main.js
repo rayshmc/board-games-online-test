@@ -184,6 +184,15 @@ function clearAllGameUI() {
   if (chessSpecBanner) chessSpecBanner.classList.add('hidden');
   if (chessSideColumn) chessSideColumn.classList.add('hidden');
 
+  // Defensive cleanup for the shared repetition dialog (controller teardown
+  // also hides it; this covers any path without an attached controller).
+  const repetitionModal = document.getElementById('repetition-modal');
+  if (repetitionModal) repetitionModal.classList.add('hidden');
+  ['btn-repetition-draw', 'btn-repetition-resign', 'btn-repetition-ok'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.onclick = null;
+  });
+
   // Dou Dizhu UI elements
   const ddNameBar = document.getElementById('doudizhu-player-name-bar');
   const ddSpecBanner = document.getElementById('doudizhu-spectator-banner');
@@ -576,6 +585,9 @@ async function launchChineseChessLocalPvPInner() {
   const game = initChessGame();
   game.configureHotseat();
   registerGameController('chess', game);
+  // Debug hook (same pattern as __debugDouDizhuGame) so DevTools can inspect
+  // the live controller (overlay/turn state) during support triage.
+  window.__debugChessGame = game;
 }
 const launchChineseChessLocalPvP = withGameErrorBoundary('chess', launchChineseChessLocalPvPInner, {
   onError: logError,
@@ -596,6 +608,8 @@ async function launchChineseChessLocalPvEInner(difficulty = 'medium') {
 
   // Human = red (moves first), AI = black.
   game.configureAI({ aiColor: 'b', humanColor: 'r', difficulty });
+  // Debug hook (same pattern as __debugDouDizhuGame).
+  window.__debugChessGame = game;
 }
 const launchChineseChessLocalPvE = withGameErrorBoundary('chess', launchChineseChessLocalPvEInner, {
   onError: logError,
@@ -785,8 +799,10 @@ function bindDouDizhuLocalButtons() {
   // Restart/Undo
   const restartBtn = document.getElementById('btn-doudizhu-restart');
   const undoBtn = document.getElementById('btn-doudizhu-undo');
-  if (restartBtn) restartBtn.onclick = () => game.onRestart();
-  if (undoBtn) undoBtn.onclick = () => game.undo();
+  restartBtn?.classList.toggle('hidden', !!game.roomId);
+  undoBtn?.classList.toggle('hidden', !!game.roomId);
+  if (restartBtn) restartBtn.onclick = game.roomId ? null : () => game.onRestart();
+  if (undoBtn) undoBtn.onclick = game.roomId ? null : () => game.undo();
 }
 
 // ---------------------------------------------------------------------------
@@ -864,7 +880,7 @@ document.querySelectorAll('.mode-card').forEach(cardEl => {
       currentLobbyModule = await (await import('./chinese-chess/online.js')).initOnlineLobby();
     } else if (modeType === 'local-pve') {
       await cleanupCurrentOnlineGame();
-      showAiDifficultyModal();
+      showAiDifficultyModal(false);
     } else if (modeType === 'gomoku-local-pvp') {
       await cleanupCurrentOnlineGame();
       launchGomokuLocalPvP();
@@ -881,9 +897,9 @@ document.querySelectorAll('.mode-card').forEach(cardEl => {
       launchDouDizhuLocalPvP();
     } else if (modeType === 'doudizhu-local-pve') {
       await cleanupCurrentOnlineGame();
-      showAiDifficultyModal();
-      // Store the game type for the difficulty modal
-      window.__pendingDouDizhuPvE = true;
+      // Store the game type before opening the modal so the fallback/no-modal
+      // path and the modal copy see the correct game.
+      showAiDifficultyModal(true);
     } else if (modeType === 'doudizhu-online-pvp') {
       // If switching from other online, clean up first
       if (currentOnlineGame === 'chess' || currentOnlineGame === 'gomoku') {
@@ -1111,11 +1127,31 @@ if (btnAdminAdd) {
 // ---- 人機對戰：難度選擇彈窗 ---------------------------------------------
 const aiDifficultyModal = document.getElementById('ai-difficulty-modal');
 
-function showAiDifficultyModal() {
+function showAiDifficultyModal(pendingDouDizhuPvE = false) {
+  // Always reset the pending-game flag for the current opening so a stale
+  // Doudizhu choice can never leak into a later Chinese Chess PvE launch.
+  window.__pendingDouDizhuPvE = !!pendingDouDizhuPvE;
+  const desc = document.getElementById('ai-difficulty-desc');
+  if (desc) {
+    desc.textContent = pendingDouDizhuPvE
+      ? '請選擇 AI 難度（你將對抗兩名 AI 玩家）'
+      : '請選擇 AI 難度（你執紅先手）';
+  }
+  const difficultyDescriptions = pendingDouDizhuPvE
+    ? { easy: '隨機出牌，適合初學者', medium: '依牌力叫牌，優先組合出牌', hard: '記牌判斷，配合隊友與阻擋對手' }
+    : { easy: '穩健應戰，適合初學者', medium: '會計算數步，攻守兼備', hard: '搜尋更深，攻守凌厲' };
+  if (aiDifficultyModal) {
+    aiDifficultyModal.querySelectorAll('.difficulty-btn').forEach(btnEl => {
+      const btn = /** @type {HTMLElement} */ (btnEl);
+      const description = btn.querySelector('span');
+      if (description) description.textContent = difficultyDescriptions[btn.dataset.difficulty];
+    });
+  }
   if (!aiDifficultyModal) {
     // Fallback: no modal markup -> start with the default difficulty.
-    if (window.__pendingDouDizhuPvE) {
-      window.__pendingDouDizhuPvE = false;
+    const isDouDizhu = !!window.__pendingDouDizhuPvE;
+    window.__pendingDouDizhuPvE = false;
+    if (isDouDizhu) {
       launchDouDizhuLocalPvE('medium');
     } else {
       launchChineseChessLocalPvE('medium');
@@ -1129,16 +1165,22 @@ function hideAiDifficultyModal() {
   if (aiDifficultyModal) aiDifficultyModal.classList.add('hidden');
 }
 
+function cancelAiDifficultyModal() {
+  window.__pendingDouDizhuPvE = false;
+  hideAiDifficultyModal();
+}
+
 if (aiDifficultyModal) {
   // Picking a level starts the match immediately with that difficulty.
   aiDifficultyModal.querySelectorAll('.difficulty-btn').forEach(btnEl => {
     const btn = /** @type {HTMLElement} */ (btnEl);
     btn.addEventListener('click', async () => {
       const difficulty = btn.dataset.difficulty || 'medium';
+      const isDouDizhu = !!window.__pendingDouDizhuPvE;
+      window.__pendingDouDizhuPvE = false;
       hideAiDifficultyModal();
       await cleanupCurrentOnlineGame();
-      if (window.__pendingDouDizhuPvE) {
-        window.__pendingDouDizhuPvE = false;
+      if (isDouDizhu) {
         launchDouDizhuLocalPvE(difficulty);
       } else {
         launchChineseChessLocalPvE(difficulty);
@@ -1148,9 +1190,9 @@ if (aiDifficultyModal) {
 
   // 取消 button + clicking the dimmed backdrop both close the dialog.
   const cancelBtn = document.getElementById('btn-ai-cancel');
-  if (cancelBtn) cancelBtn.addEventListener('click', hideAiDifficultyModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', cancelAiDifficultyModal);
   aiDifficultyModal.addEventListener('click', (e) => {
-    if (e.target === aiDifficultyModal) hideAiDifficultyModal();
+    if (e.target === aiDifficultyModal) cancelAiDifficultyModal();
   });
 }
 // #endregion

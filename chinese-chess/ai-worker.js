@@ -24,7 +24,8 @@ export async function handleAiRequest(payload) {
       payload.board,
       payload.color,
       payload.difficulty || 'medium',
-      Array.isArray(payload.history) ? payload.history : []
+      Array.isArray(payload.history) ? payload.history : [],
+      { bannedMoves: Array.isArray(payload.bannedMoves) ? payload.bannedMoves : [] }
     );
     return { move };
   } catch (err) {

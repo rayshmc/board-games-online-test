@@ -10,12 +10,8 @@ export function createRoomListModule(config) {
 
   // Derive role strings from seatLabels (e.g., 'redPlayer' -> 'red', 'blackPlayer' -> 'black')
   const roleFromSeatLabel = (label) => label.replace(/Player$/i, '').toLowerCase();
-  const role1 = roleFromSeatLabel(seatLabels.PLAYER_1);
-  const role2 = roleFromSeatLabel(seatLabels.PLAYER_2);
-
-  // Display names for seat labels
-  const displayName1 = roleShort ? roleShort(role1) : role1;
-  const displayName2 = roleShort ? roleShort(role2) : role2;
+  const seats = Object.keys(seatLabels).sort().map(key => seatLabels[key]);
+  const displayNames = seats.map(roleFromSeatLabel).map(role => roleShort ? roleShort(role) : role);
 
   let lobbyListenersAttached = false;
   let lobbyRoomsUnsub = null;
@@ -111,8 +107,8 @@ export function createRoomListModule(config) {
       if (!roomBelongsToGame(room, gamePrefix)) return;
 
       // Participants (players) use ONLINE_WINDOW_MS (20s), host uses ROOM_OWNER_GRACE_MS (30s)
-      const player1Present = !!(room[seatLabels.PLAYER_1] && isPresent(users[room[seatLabels.PLAYER_1].id], ONLINE_WINDOW_MS));
-      const player2Present = !!(room[seatLabels.PLAYER_2] && isPresent(users[room[seatLabels.PLAYER_2].id], ONLINE_WINDOW_MS));
+      const players = seats.map(seat => room[seat]);
+      const present = players.map(player => player && isPresent(users[player.id], ONLINE_WINDOW_MS));
       const hostPresent = !!(room.hostId && isPresent(users[room.hostId.id], ROOM_OWNER_GRACE_MS));
 
       const spectators = room.spectators || {};
@@ -125,8 +121,8 @@ export function createRoomListModule(config) {
       const createdRecently = now - (room.lastInteraction || 0) < ROOM_CREATE_GRACE_MS;
       const roomStale = now - (room.lastInteraction || 0) > ROOM_STALE_MS;
 
-      const roomEmpty = !room[seatLabels.PLAYER_1] && !room[seatLabels.PLAYER_2] && Object.keys(spectators).length === 0;
-      const nobodyPresent = !player1Present && !player2Present && !hostPresent && spectatorCount === 0;
+      const roomEmpty = !players.some(Boolean) && Object.keys(spectators).length === 0;
+      const nobodyPresent = !present.some(Boolean) && !hostPresent && spectatorCount === 0;
       if (!createdRecently && (roomEmpty || (nobodyPresent && roomStale))) {
         remove(ref(getDb(), `${paths.rooms}/${roomId}`)).catch(err => {
           console.error('Delete empty room failed:', err);
@@ -139,9 +135,9 @@ export function createRoomListModule(config) {
 
       visibleRooms++;
 
-      const player1Name = player1Present ? room[seatLabels.PLAYER_1].name : '等待加入';
-      const player2Name = player2Present ? room[seatLabels.PLAYER_2].name : '等待加入';
-      const statusText = room.status === 'waiting' ? statusLabels.waiting : statusLabels.playing;
+      const playerText = players.map((player, i) =>
+        `${displayNames[i]}：${present[i] ? player.name : '等待加入'}`).join(' | ');
+      const statusText = room.status === 'playing' && players.every(Boolean) ? statusLabels.playing : statusLabels.waiting;
 
       const item = document.createElement('div');
       item.className = 'room-item';
@@ -157,7 +153,7 @@ export function createRoomListModule(config) {
       const detailDiv = document.createElement('div');
       detailDiv.style.fontSize = '0.85rem';
       detailDiv.style.color = '#ccc';
-      detailDiv.textContent = `${displayName1}：${player1Name} | ${displayName2}：${player2Name} | 狀態：${statusText} | 旁觀：${spectatorCount}`;
+      detailDiv.textContent = `${playerText} | 狀態：${statusText} | 旁觀：${spectatorCount}`;
       div.appendChild(detailDiv);
 
       item.appendChild(div);

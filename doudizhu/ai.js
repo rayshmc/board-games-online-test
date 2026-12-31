@@ -136,12 +136,11 @@ export function decideBid(hand, bidHistory, difficulty = AI_DIFFICULTY.MEDIUM) {
  */
 export function findValidPlays(hand, targetMove, difficulty) {
   const plays = [];
+  if (!hand || hand.length === 0) return plays;
   const n = hand.length;
   
-  if (!hand || hand.length === 0) return plays;
-  
   // For Easy difficulty, use a simplified search that finds fewer plays faster
-  const maxPlays = difficulty === 'easy' ? 10 : (targetMove ? Infinity : 50);
+  const maxPlays = difficulty === 'easy' ? 10 : Infinity;
   
   // Group cards by rank
   const byRank = {};
@@ -459,7 +458,7 @@ export function findValidPlays(hand, targetMove, difficulty) {
  * @param {Array} hand - Full hand
  * @param {Object} targetMove - Move to beat (null when leading)
  * @param {string} difficulty - AI difficulty
- * @param {Object} [aiContext] - Optional context: { isLandlord, playedCards, handSize, opponentHandSizes }
+ * @param {Object} [aiContext] - Public context: { isLandlord, playerIndex, landlordIndex, playedCards, handSize, opponentHandSizes }
  * @returns {Object|null} Best play or null (pass)
  */
 function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
@@ -467,6 +466,8 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   
   const {
     isLandlord = false,
+    playerIndex,
+    landlordIndex,
     playedCards = [],
     handSize = hand.length,
     opponentHandSizes = []
@@ -477,17 +478,62 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   const rockets = plays.filter(p => p.type.type === 'rocket');
   const nonBomb = plays.filter(p => p.type.type !== 'bomb' && p.type.type !== 'rocket');
   
-  // Card counting: how many of each rank remain unplayed
-  const remaining = estimateRemainingCards(playedCards);
+  const hard = difficulty === AI_DIFFICULTY.HARD;
+  // Count only public plays and our own hand, never hidden opponent cards.
+  const remaining = hard ? estimateRemainingCards([...playedCards, ...hand]) : null;
+  const safeSingle = rank => !Object.entries(remaining).some(([other, count]) =>
+    count > 0 && RANK_VALUE[other] > RANK_VALUE[rank]
+  );
+  const opponentNearFinish = opponentHandSizes.some((size, index) =>
+    size === 1 && index !== playerIndex && (isLandlord || index === landlordIndex)
+  );
+  const mustCoverTeammate = hard && targetMove?.type === 'single' &&
+    Number.isInteger(playerIndex) && (playerIndex + 1) % 3 === landlordIndex &&
+    opponentHandSizes[landlordIndex] === 1 && !safeSingle(targetMove.rank);
+  if (difficulty !== AI_DIFFICULTY.EASY) {
+    const goOut = plays.find(p => p.cards.length === handSize);
+    if (goOut) return goOut;
+    // Leave teammates in control unless finishing or covering an imminent landlord win.
+    if (targetMove && !isLandlord && Number.isInteger(landlordIndex) &&
+        Number.isInteger(targetMove.playerIndex) && targetMove.playerIndex !== landlordIndex &&
+        targetMove.playerIndex !== playerIndex && !mustCoverTeammate) return null;
+  }
+
+  const counts = {};
+  for (const card of hand) counts[card.rank] = (counts[card.rank] || 0) + 1;
+  if (hard) {
+    const leavesFinish = play => getCardType(hand.filter((_, i) => !play.indices.includes(i))).type !== 'invalid';
+    // A rocket guarantees the next lead. Keep a hand of bombs intact, weakest first.
+    if (rockets.length && leavesFinish(rockets[0])) return rockets[0];
+    if (bombs.length && Object.values(counts).every(count => count === 4)) return bombs[0];
+    if (opponentNearFinish) {
+      const setup = bombs.find(leavesFinish);
+      if (setup) return setup;
+    }
+  }
+  const disruption = play => {
+    const used = {};
+    for (const card of play.cards) used[card.rank] = (used[card.rank] || 0) + 1;
+    let penalty = 0;
+    for (const [rank, count] of Object.entries(used)) {
+      if (count < counts[rank]) {
+        penalty += counts[rank] === 4 ? 12 : (counts[rank] === 3 ? 2 : 1);
+      }
+    }
+    if (counts.SJ && counts.BJ && Boolean(used.SJ) !== Boolean(used.BJ)) penalty += 12;
+    return penalty;
+  };
+
+  const blockingSingle = candidates => {
+    const singles = candidates.filter(p => p.type.type === 'single');
+    const unbeatable = singles.filter(p => safeSingle(p.type.rank));
+    // Preserve higher controls if a lower single is already unbeatable.
+    return unbeatable.sort((a, b) => RANK_VALUE[a.type.rank] - RANK_VALUE[b.type.rank])[0] ||
+      singles.sort((a, b) => RANK_VALUE[b.type.rank] - RANK_VALUE[a.type.rank])[0];
+  };
   
   // --- Leading (no target to beat, or after a pass) ---
   if (!targetMove || targetMove.type === 'pass') {
-    // Hard endgame: try to go out immediately if possible
-    if (difficulty === AI_DIFFICULTY.HARD && handSize <= 4) {
-      const goOut = plays.find(p => p.cards.length === handSize);
-      if (goOut) return goOut;
-    }
-    
     if (difficulty === AI_DIFFICULTY.EASY) {
       // Easy: pick a random valid play (suboptimal, misses tempo)
       return plays[Math.floor(Math.random() * plays.length)];
@@ -495,7 +541,7 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
     
     // Medium & Hard: prefer playing combinations over singles when leading,
     // so the AI sheds cards faster instead of leading with almost only
-    // single cards. Bombs and rockets are never led (saved for defense).
+    // single cards. Save remaining bombs and rockets for defense.
     const candidates = [...plays].filter(
       p => p.type.type !== 'bomb' && p.type.type !== 'rocket'
     );
@@ -503,43 +549,24 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
       // Only bombs/rockets available; play the smallest.
       candidates.push(...plays);
     }
-    // Multi-card combinations first (shed cards, take control), then fewer
-    // cards (conserve strength), then lower rank.
-    // CODE GUARD (Feedback #1: Dou Dizhu AI plays almost all single cards):
-    // multi-card combinations must sort ahead of singles when leading. The
-    // comparator returns -1 when `a` is the multi-card play so it comes first.
-    // If this is ever inverted again, the guard below throws before an all-singles
-    // lead can regress.
+    // Shed whole combinations without peeling cards out of bombs or rockets.
     candidates.sort((a, b) => {
-      const aMulti = a.cards.length > 1;
-      const bMulti = b.cards.length > 1;
-      if (aMulti !== bMulti) return aMulti ? -1 : 1;
-      const lenDiff = a.cards.length - b.cards.length;
-      if (lenDiff !== 0) return lenDiff;
+      const scoreDiff = (b.cards.length - disruption(b)) - (a.cards.length - disruption(a));
+      if (scoreDiff !== 0) return scoreDiff;
       return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
     });
     const chosen = candidates[0];
-    // CODE GUARD: when leading, never play a single card if a multi-card
-    // combination (non-bomb) is available. Prevents regression to "all singles".
-    if (chosen.cards.length === 1) {
-      const hasMulti = plays.some(
-        p => p.cards.length > 1 && p.type.type !== 'bomb' && p.type.type !== 'rocket'
-      );
-      if (hasMulti) {
-        return plays
-          .filter(p => p.cards.length > 1 && p.type.type !== 'bomb' && p.type.type !== 'rocket')
-          .sort((a, b) => {
-            const lenDiff = a.cards.length - b.cards.length;
-            if (lenDiff !== 0) return lenDiff;
-            return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
-          })[0];
-      }
+    if (hard && opponentNearFinish && chosen.type.type === 'single') {
+      return blockingSingle(candidates);
     }
     return chosen;
   }
   
   // --- There is a target to beat ---
-  const beaters = nonBomb.filter(p => p.type.type !== 'pass');
+  // Let the bomb/rocket policy decide whether to spend a protected group or pass.
+  const beaters = nonBomb.filter(p => p.type.type !== 'pass' && (!hard || !p.cards.some(({ rank }) =>
+    counts[rank] === 4 || (counts.SJ && counts.BJ && (rank === 'SJ' || rank === 'BJ'))
+  )));
   
   if (difficulty === AI_DIFFICULTY.EASY) {
     // Easy: 35% chance to pass even when able to beat (missed opportunity)
@@ -552,7 +579,12 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   
   // Medium & Hard: prefer the smallest non-bomb beater (conserves cards)
   if (beaters.length > 0) {
+    if (hard && opponentNearFinish && targetMove.type === 'single') {
+      return blockingSingle(beaters);
+    }
     beaters.sort((a, b) => {
+      const damageDiff = disruption(a) - disruption(b);
+      if (damageDiff !== 0) return damageDiff;
       const lenDiff = a.cards.length - b.cards.length;
       if (lenDiff !== 0) return lenDiff;
       return RANK_VALUE[a.type.rank || '3'] - RANK_VALUE[b.type.rank || '3'];
@@ -571,7 +603,7 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   
   if (bombBeaters.length > 0) {
     // Hard: conserve bombs in mid-game; only spend on significant targets
-    if (difficulty === AI_DIFFICULTY.HARD && handSize > 5) {
+    if (hard && handSize > 5 && !opponentNearFinish) {
       const tRank = targetMove.rank || '3';
       const significant = targetMove.type === 'bomb' || targetMove.type === 'rocket' ||
                           RANK_VALUE[tRank] >= RANK_VALUE['A'];
@@ -586,7 +618,7 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
   // --- Rocket ---
   if (rockets.length > 0) {
     // Hard: rocket only when necessary (target is bomb/rocket) or in endgame
-    if (difficulty === AI_DIFFICULTY.HARD && handSize > 3) {
+    if (hard && handSize > 3 && !opponentNearFinish) {
       if (targetMove.type !== 'bomb' && targetMove.type !== 'rocket') return null;
     }
     return rockets[0];
@@ -601,7 +633,7 @@ function chooseBestPlay(plays, hand, targetMove, difficulty, aiContext = {}) {
  * @param {Array} hand - AI's current hand
  * @param {Object} lastPlay - Last play on table { type, rank, count, cards, playerIndex } or null
  * @param {string} difficulty - AI difficulty
- * @param {Object} [aiContext] - Optional context: { isLandlord, playedCards, handSize, opponentHandSizes }
+ * @param {Object} [aiContext] - Public context: { isLandlord, playerIndex, landlordIndex, playedCards, handSize, opponentHandSizes }
  * @returns {{ move: Array|null, stats: { nodes: number, depthReached: number, elapsedMs: number, nodesPerSec: number } }} Chosen play plus search stats
  */
 export function getAIPlayWithStats(hand, lastPlay, difficulty = AI_DIFFICULTY.MEDIUM, aiContext = {}) {
@@ -617,7 +649,8 @@ export function getAIPlayWithStats(hand, lastPlay, difficulty = AI_DIFFICULTY.ME
   const targetMove = lastPlay && lastPlay.type !== 'pass' ? {
     type: lastPlay.type,
     rank: lastPlay.rank,
-    count: lastPlay.count
+    count: lastPlay.count,
+    playerIndex: lastPlay.playerIndex
   } : null;
 
   // Build played-cards list for card counting (Hard AI)

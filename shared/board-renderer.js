@@ -56,7 +56,9 @@ export class BaseBoardRenderer {
     const dpr = window.devicePixelRatio || 1;
     const width = this.canvas.width / dpr;
     const height = this.canvas.height / dpr;
-    this.draw(
+    // Cached options already use the base signature; subclass draw adapters
+    // take positional arguments and would discard overlays and win state.
+    BaseBoardRenderer.prototype.draw.call(this,
       this.lastBoard,
       this.lastOpts.selected,
       this.lastOpts.lastMove,

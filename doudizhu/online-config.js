@@ -1,15 +1,9 @@
 // #region Dou Dizhu Online Configuration (Phase 2)
 import { 
   RANK_VALUE, 
-  getCardType, 
-  isValidMove, 
+  getValidBids,
   validatePlay,
   checkBiddingEnd,
-  calculateScore,
-  nextPlayer,
-  isRoundEnd,
-  getRoundWinner,
-  BID_VALUES,
   PASS,
   dealCards
 } from './rules.js';
@@ -41,6 +35,22 @@ function createInitialGameState() {
     bombs: 0,
     rockets: 0
   };
+}
+
+function resolveAction(game, from, to) {
+  if (game.isGameOver || game._pendingTransaction || game.role === 'spectator' ||
+      game.humanIndex !== game.currentPlayer) return null;
+  if (game.phase === 'bidding') {
+    return !to && getValidBids(game.bidHistory).includes(from) ? { action: 'bid' } : null;
+  }
+  if (game.phase !== 'playing') return null;
+  if (from === PASS) return game.lastPlay ? { action: 'pass' } : null;
+  const hand = game.hands[game.currentPlayer];
+  if (!Array.isArray(from) || !from.length || new Set(from).size !== from.length ||
+      !from.every(i => Number.isInteger(i) && hand[i])) return null;
+  const cards = from.map(i => hand[i]);
+  const validation = validatePlay(cards, game.lastPlay, hand);
+  return validation.valid ? { action: 'play', cards, validation } : null;
 }
 
 export const ONLINE_CONFIG = {
@@ -172,59 +182,10 @@ export const ONLINE_CONFIG = {
     farmer1Player: 'farmer',
     farmer2Player: 'farmer'
   },
-  // Adapter to convert online base's makeMove(from, to) to Dou Dizhu's format
-  // from = selected card indices, to = { action: 'play'|'pass', cards: [...] }
-  makeMoveAdapter: (from, to) => [from, to],
-  // Dou Dizhu uses CardRenderer hit-testing (card indices, pass/play buttons),
-  // not a row/col board grid. Handle clicks per game and route actions through
-  // makeMove so makeMoveAdapter + Firebase sync are used.
+  // Selection is local; only toolbar actions enter the transaction protocol.
   handleClickFn(e) {
-    if (this.isGameOver) return;
-    if (this.role === 'spectator') return;
-    if (this.phase !== 'playing') return;
-    if (this.currentPlayer !== this.humanIndex) return;
-
-    const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const index = this.renderer.getCardIndexAt(x, y);
-    if (!(index >= 0 || index === -2 || index === -3)) return;
-
-    if (index >= 0) {
-      if (this.selectedIndices.has(index)) {
-        this.selectedIndices.delete(index);
-      } else {
-        this.selectedIndices.add(index);
-      }
-      this.updateRendererState();
-      this.render();
-      return;
-    }
-
-    if (index === -2) {
-      if (!this.lastPlay || this.lastPlay.type === 'pass') {
-        if (typeof this.showToast === 'function') this.showToast('首出不能不出');
-        return;
-      }
-      this.makeMove('pass', { action: 'pass' });
-      return;
-    }
-
-    if (index === -3) {
-      const selected = Array.from(this.selectedIndices).sort((a, b) => a - b);
-      if (selected.length === 0) return;
-      const hand = this.hands[this.currentPlayer] || [];
-      const cards = selected.map(i => hand[i]);
-      if (cards.some(card => !card)) return;
-      const validation = validatePlay(cards, this.lastPlay, hand);
-      if (!validation.valid) {
-        if (typeof this.showInvalidPlayModal === 'function') {
-          this.showInvalidPlayModal(validation.error || '不合法的牌型');
-        }
-        return;
-      }
-      this.makeMove(selected, { action: 'play', cards });
-    }
+    const index = this.renderer.eventCardIndex(e);
+    if (index >= 0) this.handleCardSelect(index);
   },
   // DOM IDs for online side panel (spectator list + chat)
   domIds: {
@@ -260,6 +221,8 @@ export const ONLINE_CONFIG = {
       };
     },
     deserialize: (payload) => {
+      // Room resets put the fresh deal in the shared board slot.
+      if (payload.board?.hands) payload = { ...payload, ...payload.board, board: null };
       return normalizeDouDizhuState({
         board: null,
         turn: payload.currentPlayer,
@@ -270,10 +233,20 @@ export const ONLINE_CONFIG = {
         ...payload // hands, bottomCards, phase, etc.
       });
     },
-    validateMove: () => true, // Dou Dizhu validates moves in its controller
-    applyMove: () => ({ success: true }), // Dou Dizhu applies moves via handleClickFn + makeMove
+    validateMove: (game, from, to) => !!resolveAction(game, from, to),
+    applyMove: (game, from, to) => {
+      const move = resolveAction(game, from, to);
+      if (!move) return { success: false };
+      // OnlineGameBase owns the transaction, history and version increment.
+      if (move.action === 'bid') game.processBid(game.currentPlayer, from);
+      else if (move.action === 'pass') game.makePass(game.currentPlayer);
+      else game.makePlay(game.currentPlayer, move.cards, move.validation);
+      if (game.isGameOver) game._pendingResult = { winner: game.winner, reason: 'win' };
+      return { success: true };
+    },
     getStateVersion: (controller) => controller.moveCount || 0,
     restore: (controller, state, version) => {
+      controller.moveCount = controller._syncVersion = version;
       controller.restoreState(normalizeDouDizhuState(state));
     }
   }

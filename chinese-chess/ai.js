@@ -17,8 +17,20 @@
 export const RED = 'r';
 export const BLACK = 'b';
 
+// Build marker — verify the browser is running the CURRENT engine:
+// open DevTools console and check window.__CHESS_AI_BUILD__.
+// A stale cached ai.js module (Live Server / browser heuristic caching) shows
+// an older marker, which means old AI behavior despite newer UI files.
+export const AI_BUILD = 'v1.1.105-easy-one-intermediate-three';
+if (typeof window !== 'undefined') {
+  window.__CHESS_AI_BUILD__ = AI_BUILD;
+  if (typeof console !== 'undefined' && typeof console.info === 'function') {
+    console.info('[Chinese Chess AI] ' + AI_BUILD);
+  }
+}
+
 // Centipawn-ish material values. The king is only here for completeness: an
-// actual capture cannot happen (illegal moves are filtered out).
+// actual capture cannot happen in legal play (illegal moves are filtered out).
 const PIECE_VALUE = {
   k: 10000,
   r: 900,
@@ -144,13 +156,11 @@ function pieceColorSign(color) {
 }
 
 // Eval breakdown: returns component scores instead of a single number.
+// Every component except `total` is reported from RED's perspective; `total`
+// is from the requested `color`'s perspective (positive = good for color).
 export function evaluateBoardBreakdown(board, color) {
-  let redScore = 0;
   let material = 0;
   let mobility = 0;
-  let kingSafety = 0;
-  let center = 0;
-  let coordination = 0;
   let pst = 0;
 
   for (let r = 0; r < 10; r++) {
@@ -160,18 +170,20 @@ export function evaluateBoardBreakdown(board, color) {
 
       const pieceColor = piece[0];
       const type = piece[2];
+      const sign = pieceColor === RED ? 1 : -1;
       const mat = PIECE_VALUE[type] || 0;
-      material += pieceColor === RED ? mat : -mat;
+      material += sign * mat;
 
       const mob = countMobility(board, r, c, pieceColor);
-      let mobBonus = 0;
+      let mobBonus;
       if (type === 'r' || type === 'c') mobBonus = mob * 8;
       else if (type === 'n') mobBonus = mob * 6;
       else if (type === 'p') mobBonus = mob * 4;
       else mobBonus = mob * 2;
-      mobility += pieceColor === RED ? mobBonus : -mobBonus;
+      mobility += sign * mobBonus;
 
-      // Piece-square table (mirror black vertically so table is read from own perspective)
+      // Piece-square table (mirror Black vertically so the table is read from
+      // the owner's perspective).
       // CODE GUARD (invariant test: tests/chinese-chess-eval-sanity.test.js):
       // PST_PAWN index 0 is Red's HOME rank (row 9), so a Red piece at row r
       // must read index 9-r, and a Black piece reads index r. Getting this
@@ -179,44 +191,30 @@ export function evaluateBoardBreakdown(board, color) {
       // pawn advance (crossing the river scored -40..-60 instead of +30..200).
       const mr = pieceColor === RED ? 9 - r : r;
       const table = PST_TABLE[type];
-      if (table) {
-        pst += pieceColor === RED ? table[mr][c] : -table[mr][c];
-      }
+      if (table) pst += sign * table[mr][c];
 
-      redScore += pieceColor === RED ? (mat + mobBonus) : -(mat + mobBonus);
     }
   }
 
-  redScore += pst; // PST is already accumulated from red's perspective
-
-  const ksRed = evaluateKingSafety(board, RED);
-  const ksBlack = evaluateKingSafety(board, BLACK);
-  kingSafety = ksRed - ksBlack;
-  redScore += kingSafety;
+  const kingSafety =
+    evaluateKingSafety(board, RED) - evaluateKingSafety(board, BLACK);
 
   // Attack grids built ONCE per eval: grid[color][r][c] = how many pieces of
-  // `color` attack square (r,c). Replaces the previous O(90^2)-per-piece
+  // `color` attack square (r,c). Replaces the old O(90^2)-per-piece
   // countAttackers/countDefenders scans (coordination alone issued ~5,800
   // pieceAttacksSquare calls per eval — the single largest search cost).
   const grids = buildAttackGrids(board);
+  const center =
+    evaluateCenterControlFromGrids(board, RED, grids) -
+    evaluateCenterControlFromGrids(board, BLACK, grids);
+  const coordination =
+    evaluateCoordinationFromGrids(board, RED, grids) -
+    evaluateCoordinationFromGrids(board, BLACK, grids);
 
-  const cRed = evaluateCenterControlFromGrids(board, RED, grids);
-  const cBlack = evaluateCenterControlFromGrids(board, BLACK, grids);
-  center = cRed - cBlack;
-  redScore += center;
-
-  const coordRed = evaluateCoordinationFromGrids(board, RED, grids);
-  const coordBlack = evaluateCoordinationFromGrids(board, BLACK, grids);
-  coordination = coordRed - coordBlack;
-  redScore += coordination;
-
+  const redScore = material + mobility + pst + kingSafety + center + coordination;
   const total = color === RED ? redScore : -redScore;
   return { total, material, mobility, kingSafety, center, coordination, pst };
 }
-
-// ============================================================================
-// END TEMPORARY DEBUG INSTRUMENTATION
-// ============================================================================
 
 // A score larger than any positional+material total, used for forced mates.
 const MATE_SCORE = 900000;
@@ -229,154 +227,21 @@ const MATE_TT_BOUND = MATE_SCORE - 2000;
 // Difficulty presets.
 //   maxDepth      – plies searched (iterative deepening starts at 1)
 //   timeMs        – wall-clock budget; if exceeded the previous depth's move is used
-//   useQuiescence – whether to run capture-only quiescence search (prevents horizon effect)
+//   useQuiescence – whether to run quiescence search at the horizon (prevents horizon effect)
 //   useTT         – whether to use transposition table (caches positions for speed)
-//   moveOrdering  – 'none' | 'captures' | 'full' — how to sort moves for alpha-beta
 //
-// Difficulty is identified by search depth: easy < medium < hard with clear
-// separation. Easy (depth 3) avoids immediate blunders but does not see deep
-// tactics. Medium (depth 5) sees 2-3 move tactics. Hard (depth 7) plays strong
-// tactical chess. All levels use quiescence so none hang pieces for free.
+// Easy/Medium cap quiescence at one/three plies and disable check extensions;
+// Hard retains the full tactical search. The time budget is
+// a ceiling, not a target: iterative deepening stops early when the next
+// depth cannot finish in the remaining time (soft-time cutoff below), so the
+// harder levels stay responsive while searching as deep as the budget allows.
 const DIFFICULTY = {
-  // beginner: shallow search + randomized root selection (randomTolerance cp
-  // below the best score) so novices get a fair, beatable opponent. The
-  // forced-mate break bypasses randomization (always plays the mate).
-  beginner: { maxDepth: 2, timeMs: 300,  useQuiescence: true,  useTT: true,  moveOrdering: 'full', randomTolerance: 150 },
-  easy:   { maxDepth: 4, timeMs: 800,  useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
-  medium: { maxDepth: 6, timeMs: 1500, useQuiescence: true,  useTT: true,  moveOrdering: 'full' },
-  hard:   { maxDepth: 8, timeMs: 3000, useQuiescence: true,  useTT: true,  moveOrdering: 'full' }
+  easy:   { maxDepth: 1, timeMs: 700,  useQuiescence: true,  useTT: true, quiescenceDepth: 1, maxCheckExtensions: 0 },
+  medium: { maxDepth: 3, timeMs: 1000, useQuiescence: true,  useTT: true, quiescenceDepth: 3, maxCheckExtensions: 0 },
+  hard:   { maxDepth: 8, timeMs: 2000, useQuiescence: true,  useTT: true }
 };
 
 export { DIFFICULTY };
-
-// #region CELL 1b: OPENING BOOK
-// Principled opening moves so the AI never opens with a weak move like
-// 炮2進3 (cannon advances without development). Entries are keyed by a
-// JSON serialization of the board + side to move. Each entry is a list of
-// {fr, fc, tr, tc, weight} — higher weight = more likely to be chosen.
-// Moves are verified against rules.js at module load (CODE GUARD below).
-const OPENING_BOOK = new Map();
-
-// --- Red's first move (initial position) ---
-const RED_INITIAL_KEY = JSON.stringify([getInitialBoard(), RED]);
-OPENING_BOOK.set(RED_INITIAL_KEY, [
-  { fr: 9, fc: 1, tr: 7, tc: 2, weight: 110 },  // 馬二進三 — develop knight to active square
-  { fr: 9, fc: 7, tr: 7, tc: 6, weight: 110 },  // 馬八進七 — develop knight to active square
-  { fr: 7, fc: 7, tr: 7, tc: 4, weight: 100 },  // 炮二平五 — bring cannon to center file
-  { fr: 7, fc: 1, tr: 7, tc: 4, weight: 100 },  // 炮八平五 — bring cannon to center file
-  { fr: 6, fc: 2, tr: 5, tc: 2, weight: 90 },    // 兵三進一 — advance center pawn
-  { fr: 6, fc: 6, tr: 5, tc: 6, weight: 90 },    // 兵七進一 — advance center pawn
-]);
-
-// --- Black's replies to common Red openings ---
-// Key = board after Red's first move, side = BLACK
-function blackReplyKey(boardAfterRed) {
-  return JSON.stringify([boardAfterRed, BLACK]);
-}
-
-// After Red: 馬二進三 (knight 9,1→7,2)
-const afterRedMa2Jin3 = getInitialBoard();
-afterRedMa2Jin3[7][2] = afterRedMa2Jin3[9][1];
-afterRedMa2Jin3[9][1] = null;
-OPENING_BOOK.set(blackReplyKey(afterRedMa2Jin3), [
-  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 110 },  // 馬八進七 — mirror development
-  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 100 },  // 馬二進三 — mirror development
-  { fr: 2, fc: 1, tr: 2, tc: 4, weight: 100 },  // 炮八平五 — bring cannon to center
-  { fr: 3, fc: 2, tr: 4, tc: 2, weight: 90 },    // 卒三進一 — advance center pawn
-]);
-
-// After Red: 馬八進七 (knight 9,7→7,6)
-const afterRedMa8Jin7 = getInitialBoard();
-afterRedMa8Jin7[7][6] = afterRedMa8Jin7[9][7];
-afterRedMa8Jin7[9][7] = null;
-OPENING_BOOK.set(blackReplyKey(afterRedMa8Jin7), [
-  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 110 },  // 馬二進三 — mirror development
-  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 100 },  // 馬八進七 — mirror development
-  { fr: 2, fc: 7, tr: 2, tc: 4, weight: 100 },  // 炮二平五 — bring cannon to center
-  { fr: 3, fc: 6, tr: 4, tc: 6, weight: 90 },    // 卒七進一 — advance center pawn
-]);
-
-// After Red: 炮二平五 (cannon 7,7→7,4)
-const afterRedPao2Ping5 = getInitialBoard();
-afterRedPao2Ping5[7][4] = afterRedPao2Ping5[7][7];
-afterRedPao2Ping5[7][7] = null;
-OPENING_BOOK.set(blackReplyKey(afterRedPao2Ping5), [
-  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 110 },  // 馬八進七 — develop knight
-  { fr: 2, fc: 1, tr: 2, tc: 4, weight: 100 },  // 炮八平五 — counter in center
-  { fr: 3, fc: 2, tr: 4, tc: 2, weight: 90 },    // 卒三進一 — advance center pawn
-]);
-
-// After Red: 炮八平五 (cannon 7,1→7,4)
-const afterRedPao8Ping5 = getInitialBoard();
-afterRedPao8Ping5[7][4] = afterRedPao8Ping5[7][1];
-afterRedPao8Ping5[7][1] = null;
-OPENING_BOOK.set(blackReplyKey(afterRedPao8Ping5), [
-  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 110 },  // 馬二進三 — develop knight
-  { fr: 2, fc: 7, tr: 2, tc: 4, weight: 100 },  // 炮二平五 — counter in center
-  { fr: 3, fc: 6, tr: 4, tc: 6, weight: 90 },    // 卒七進一 — advance center pawn
-]);
-
-// After Red: 兵三進一 (pawn 6,2→5,2)
-const afterRedBing3Jin1 = getInitialBoard();
-afterRedBing3Jin1[5][2] = afterRedBing3Jin1[6][2];
-afterRedBing3Jin1[6][2] = null;
-OPENING_BOOK.set(blackReplyKey(afterRedBing3Jin1), [
-  { fr: 0, fc: 7, tr: 2, tc: 6, weight: 100 },  // 馬八進七 — develop knight
-  { fr: 3, fc: 6, tr: 4, tc: 6, weight: 90 },    // 卒七進一 — mirror pawn advance
-  { fr: 2, fc: 7, tr: 2, tc: 4, weight: 90 },    // 炮二平五 — bring cannon to center
-]);
-
-// After Red: 兵七進一 (pawn 6,6→5,6)
-const afterRedBing7Jin1 = getInitialBoard();
-afterRedBing7Jin1[5][6] = afterRedBing7Jin1[6][6];
-afterRedBing7Jin1[6][6] = null;
-OPENING_BOOK.set(blackReplyKey(afterRedBing7Jin1), [
-  { fr: 0, fc: 1, tr: 2, tc: 2, weight: 100 },  // 馬二進三 — develop knight
-  { fr: 3, fc: 2, tr: 4, tc: 2, weight: 90 },    // 卒三進一 — mirror pawn advance
-  { fr: 2, fc: 1, tr: 2, tc: 4, weight: 90 },    // 炮八平五 — bring cannon to center
-]);
-
-/**
- * Look up an opening-book move for the given board + side to move.
- * Returns a public move {from, to} or null if no book entry exists.
- * All book moves are verified legal against rules.js at module load.
- */
-export function openingBookMove(board, color) {
-  const key = JSON.stringify([board, color]);
-  const entry = OPENING_BOOK.get(key);
-  if (!entry || entry.length === 0) return null;
-
-  // Deterministically pick the highest-weight move (ties broken by order).
-  let best = entry[0];
-  for (let i = 1; i < entry.length; i++) {
-    if (entry[i].weight > best.weight) best = entry[i];
-  }
-  return { from: { row: best.fr, col: best.fc }, to: { row: best.tr, col: best.tc } };
-}
-
-// CODE GUARD: verify every opening-book move is legal per rules.js.
-// Runs once at module load so a bad book entry throws immediately.
-function assertOpeningBookMovesLegal() {
-  for (const [key, entry] of OPENING_BOOK) {
-    const [boardJson, color] = JSON.parse(key);
-    const board = boardJson.map((row) => row.slice());
-    const legal = rulesGetAllLegalMoves(board, color);
-    const legalKeys = new Set(
-      legal.map((m) => `${m.from.row},${m.from.col}|${m.to.row},${m.to.col}`)
-    );
-    for (const m of entry) {
-      const moveKey = `${m.fr},${m.fc}|${m.tr},${m.tc}`;
-      if (!legalKeys.has(moveKey)) {
-        throw new Error(
-          `Opening book has illegal move for ${color}: ${m.fr},${m.fc}→${m.tr},${m.tc}. ` +
-          'Book move is not legal per rules.js.'
-        );
-      }
-    }
-  }
-}
-assertOpeningBookMovesLegal();
-// #endregion CELL 1b: OPENING BOOK
 
 const PALACE_ROWS = { r: [7, 9], b: [0, 2] };
 const KNIGHT_STEPS = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
@@ -397,8 +262,7 @@ function isInPalace(row, col, color) {
 import {
   hashBoard,
   isThreefoldRepetition,
-  ensureCurrentPosition,
-  countPositionOccurrences
+  ensureCurrentPosition
 } from './repetition.js';
 import { getAllLegalMoves, isInCheck } from './rules.js';
 // Move-generation consistency guard target (rules.js is the validation side).
@@ -414,25 +278,22 @@ export { hashBoard };
 // #region CELL 2: 盤面評估 (子力 + 機動性 + 王安全)
 // Board evaluation from `color`'s point of view (positive = good for `color`).
 //
-// No hard-coded piece-square tables in the thinking path. All positional terms
-// are derived from principled features: material, piece mobility, king safety,
-// center control, and piece coordination (attack/defend relationships).
+// Components: material, piece-square tables (PST_TABLE, mirrored for Black),
+// pseudo-legal mobility, king safety, center control, and piece coordination
+// (attack/defend relationships). The static evaluation is intentionally kept
+// separate from the move generator so it can be tuned without touching search.
 //
-// Hard-coded numbers appear only in code guards (see Phase 8 at bottom of file).
+// King safety: king in palace center, advisors/elephants adjacent to king,
+// and real line threats only (rook with an open line, cannon with exactly one
+// screen, or a facing general). King outside palace is heavily penalized.
 //
-// Mobility: count how many legal squares each piece can move to. More mobility
-// = better. Rooks/cannons on open files score higher. Horses near center score
-// higher. Advisors/elephants near the king score higher (king shield).
+// Coordination: pieces attacked more than defended score lower; defended
+// pieces score higher. Quiescence search resolves actual capture sequences —
+// this term only nudges the static score.
 //
-// King safety: king in palace center, advisors/elephants adjacent to king, no
-// open lines into the palace. King outside palace is heavily penalized.
-//
-// Coordination: pieces defended by friendly pieces score higher; pieces attacked
-// by enemy pieces score lower (hanging-piece detection is value-aware).
-// Count how many legal destination squares a piece at (r, c) can move to.
-// This is the mobility score — more legal moves = more powerful piece.
-// Uses the AI's own move generators (addKing/addAdvisor/etc.) so it is fast
-// and consistent with the search move generator.
+// Mobility: count how many pseudo-legal destination squares a piece at (r, c)
+// can move to, using the AI's own move generators (addKing/addAdvisor/etc.)
+// so it stays consistent with the search move generator.
 function countMobility(board, r, c, color) {
   const moves = [];
   const piece = board[r][c];
@@ -458,42 +319,50 @@ function isCenterFile(c) { return c >= 3 && c <= 5; }
 function isCenterSquare(r, c) { return r >= 3 && r <= 6 && c >= 3 && c <= 5; }
 
 // King safety score for one side. Positive = safer king.
-// Features (all principled, no hard-coded piece-square tables):
-//   * King in palace center (dist from center square)
-//   * Advisors/elephants adjacent to king (king shield)
-//   * King not exposed on open file/rank (no enemy rook/cannon line to king)
+// Features:
+//   * King in palace center (distance from the palace center square)
+//   * Advisors/elephants adjacent to the king (king shield)
+//   * Real line threats only, scanned outward from the king:
+//       - enemy chariot as the FIRST piece on a ray (open line -> check)
+//       - enemy cannon as the SECOND piece on a ray (exactly one screen -> check)
+//       - enemy general as the FIRST piece on a vertical ray (flying general)
 //   * King outside palace = heavily unsafe
 function evaluateKingSafety(board, color) {
   let score = 0;
 
-  // Find the king
-  let kR = -1, kC = -1;
-  for (let r = 0; r < 10; r++) {
+  // Find the king.
+  let kR = -1;
+  let kC = -1;
+  for (let r = 0; r < 10 && kR < 0; r++) {
     for (let c = 0; c < 9; c++) {
       const p = board[r][c];
-      if (p && p[0] === color && p[2] === 'k') { kR = r; kC = c; }
+      if (p && p[0] === color && p[2] === 'k') {
+        kR = r;
+        kC = c;
+        break;
+      }
     }
   }
-  if (kR < 0) return 0; // no king (should not happen)
+  if (kR < 0) return 0; // no king (should not happen in legal play)
 
   const inPalace = isInPalace(kR, kC, color);
-
   if (!inPalace) {
-    // King outside palace is extremely dangerous — large penalty
+    // King outside palace is extremely dangerous — large penalty.
     return -2000;
   }
 
-  // King distance from palace center (row 8 for red, row 1 for black; col 4)
+  // King distance from palace center (row 8 for Red, row 1 for Black; col 4).
   const centerR = color === RED ? 8 : 1;
   const distFromCenter = Math.abs(kR - centerR) + Math.abs(kC - 4);
-  score -= distFromCenter * 30; // prefer center, but not a rigid table
+  score -= distFromCenter * 30;
 
-  // King shield: advisors and elephants adjacent to the king protect it
+  // King shield: advisors and elephants adjacent to the king protect it.
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       if (dr === 0 && dc === 0) continue;
-      const nr = kR + dr, nc = kC + dc;
-      if (nr < 0 || nr >= 10 || nc < 0 || nc >= 9) continue;
+      const nr = kR + dr;
+      const nc = kC + dc;
+      if (!inside(nr, nc)) continue;
       const p = board[nr][nc];
       if (p && p[0] === color && (p[2] === 'a' || p[2] === 'b')) {
         score += 40; // defender next to king
@@ -501,32 +370,30 @@ function evaluateKingSafety(board, color) {
     }
   }
 
-  // Exposure: enemy rook or cannon on the same file as the king with no
-  // blocking piece between — dangerous open line.
-  const enemy = color === RED ? BLACK : RED;
-  for (let c = 0; c < 9; c++) {
-    if (c === kC) continue;
-    const pieceOnFile = board[kR][c];
-    if (pieceOnFile && pieceOnFile[0] === enemy && (pieceOnFile[2] === 'r' || pieceOnFile[2] === 'c')) {
-      // Check if the line between (kR,kC) and (kR,c) is clear
-      let blocked = false;
-      const step = c > kC ? 1 : -1;
-      for (let cc = kC + step; cc !== c; cc += step) {
-        if (board[kR][cc]) { blocked = true; break; }
+  // Line threats: walk each orthogonal ray outward from the king. The first
+  // piece on the ray blocks the line; a second piece is seen over exactly one
+  // screen. Chariots/generals threaten as the first piece, cannons as the
+  // second piece (Xiangqi cannon captures only over exactly one screen).
+  const enemy = opposite(color);
+  const LINE_THREAT_PENALTY = 300;
+  for (const [dr, dc] of ORTHO_STEPS) {
+    let blockerSeen = false;
+    for (let r = kR + dr, c = kC + dc; inside(r, c); r += dr, c += dc) {
+      const p = board[r][c];
+      if (!p) continue;
+      if (!blockerSeen) {
+        // First piece on the ray: enemy chariot checks; an enemy general on
+        // the same vertical file checks via the flying-general rule.
+        const vertical = dr !== 0;
+        if (p === enemy + '_r' || (vertical && p === enemy + '_k')) {
+          score -= LINE_THREAT_PENALTY;
+        }
+        blockerSeen = true;
+      } else {
+        // Second piece is seen over exactly one screen: enemy cannon checks.
+        if (p === enemy + '_c') score -= LINE_THREAT_PENALTY;
+        break;
       }
-      if (!blocked) score -= 150; // open line to king
-    }
-  }
-  for (let r = 0; r < 10; r++) {
-    if (r === kR) continue;
-    const pieceOnRank = board[r][kC];
-    if (pieceOnRank && pieceOnRank[0] === enemy && (pieceOnRank[2] === 'r' || pieceOnRank[2] === 'c')) {
-      let blocked = false;
-      const step = r > kR ? 1 : -1;
-      for (let rr = kR + step; rr !== r; rr += step) {
-        if (board[rr][kC]) { blocked = true; break; }
-      }
-      if (!blocked) score -= 150; // open line to king
     }
   }
 
@@ -657,7 +524,9 @@ function evaluateCoordinationFromGrids(board, color, grids) {
       if (attackers > defenders) {
         const shortage = attackers - defenders;
         const value = PIECE_VALUE[p[2]] || 0;
-        score -= shortage * value * 2;
+        // Bounded positional nudge only: quiescence resolves the actual
+        // capture sequence, so this must never double-count material loss.
+        score -= Math.min(shortage * Math.round(value * 0.1), 200);
       } else if (defenders > attackers && defenders > 0) {
         score += (defenders - attackers) * 10;
       }
@@ -666,10 +535,11 @@ function evaluateCoordinationFromGrids(board, color, grids) {
   return score;
 }
 
-// Grid-based center control — identical semantics to evaluateCenterControl,
-// including its original definition of "contested center" (it counts pieces
-// of the OPPOSITE color attacking the four central squares; preserved exactly
-// so this refactor changes speed, not eval values).
+// Grid-based center control — identical semantics to evaluateCenterControl.
+// CORRECTED LOGIC: the four central squares give +20 when the SIDE ITSELF
+// attacks them (own-color attacker grid). The previous form counted the
+// ENEMY attacker grid — a logical error that rewarded the opponent for
+// attacking the center and made our own center pressure score as a negative.
 function evaluateCenterControlFromGrids(board, color, grids) {
   let score = 0;
 
@@ -688,10 +558,14 @@ function evaluateCenterControlFromGrids(board, color, grids) {
     }
   }
 
-  const enemyGrid = color === RED ? grids.black : grids.red;
-  const centerSquares = [[3, 3], [3, 5], [5, 3], [5, 5]];
+  const ownGrid = color === RED ? grids.red : grids.black;
+  // The four TRUE central squares of a 10-row board: rows 4/5 straddle the
+  // river (the geometric centre is row 4.5). Rows 3/5 are NOT symmetric under
+  // a 180° rotation, which gave one colour a systematically different centre
+  // geometry (caught by tests/chinese-chess-eval-sanity.test.js Guard 8).
+  const centerSquares = [[4, 3], [4, 5], [5, 3], [5, 5]];
   for (const [cr, cc] of centerSquares) {
-    if (enemyGrid[cr][cc] > 0) score += 20;
+    if (ownGrid[cr][cc] > 0) score += 20;
   }
 
   return score;
@@ -757,8 +631,9 @@ function assertAttackGridsMatchReference() {
 // Reference implementation (original per-piece attacker/defender scans) —
 // kept ONLY as the CODE GUARD baseline for the attack-grid eval above.
 function evaluateBoardBreakdownRef(board, color) {
-  let redScore = 0;
-  let material = 0, mobility = 0, kingSafety = 0, center = 0, coordination = 0, pst = 0;
+  let material = 0;
+  let mobility = 0;
+  let pst = 0;
 
   for (let r = 0; r < 10; r++) {
     for (let c = 0; c < 9; c++) {
@@ -766,91 +641,69 @@ function evaluateBoardBreakdownRef(board, color) {
       if (!piece) continue;
       const pieceColor = piece[0];
       const type = piece[2];
-      const mat = PIECE_VALUE[type] || 0;
-      material += pieceColor === RED ? mat : -mat;
+      const sign = pieceColor === RED ? 1 : -1;
+      material += sign * (PIECE_VALUE[type] || 0);
 
       const mob = countMobility(board, r, c, pieceColor);
       const mobBonus = (type === 'r' || type === 'c') ? mob * 8
                       : (type === 'n') ? mob * 6
                       : (type === 'p') ? mob * 4
                       : mob * 2;
-      mobility += pieceColor === RED ? mobBonus : -mobBonus;
+      mobility += sign * mobBonus;
 
       const mr = pieceColor === RED ? 9 - r : r;
       const table = PST_TABLE[type];
-      if (table) {
-        pst += pieceColor === RED ? table[mr][c] : -table[mr][c];
-      }
-      redScore += pieceColor === RED ? (mat + mobBonus) : -(mat + mobBonus);
+      if (table) pst += sign * table[mr][c];
     }
   }
 
-  redScore += pst;
-
-  const ksRed = evaluateKingSafety(board, RED);
-  const ksBlack = evaluateKingSafety(board, BLACK);
-  kingSafety = ksRed - ksBlack;
-  redScore += kingSafety;
-
-  const cRed = evaluateCenterControl(board, RED);
-  const cBlack = evaluateCenterControl(board, BLACK);
-  center = cRed - cBlack;
-  redScore += center;
-
-  const coordRed = evaluateCoordination(board, RED);
-  const coordBlack = evaluateCoordination(board, BLACK);
-  coordination = coordRed - coordBlack;
-  redScore += coordination;
-
-  const total = color === RED ? redScore : -redScore;
+  const kingSafety =
+    evaluateKingSafety(board, RED) - evaluateKingSafety(board, BLACK);
+  const center =
+    evaluateCenterControl(board, RED) - evaluateCenterControl(board, BLACK);
+  const coordination =
+    evaluateCoordination(board, RED) - evaluateCoordination(board, BLACK);
+  const totalRed = material + mobility + pst + kingSafety + center + coordination;
+  const total = color === RED ? totalRed : -totalRed;
   return { total, material, mobility, kingSafety, center, coordination, pst };
 }
 assertAttackGridsMatchReference();
 
-// Center control: reward pieces (especially rooks/cannons/horses) on central
-// files and center squares. Reward controlling center squares with attacks.
+// Reference center-control implementation — used ONLY by the load-time
+// attack-grid parity guard above. Rewards pieces on central files/squares and
+// own pieces attacking the four central squares.
 function evaluateCenterControl(board, color) {
   let score = 0;
-  const enemy = color === RED ? BLACK : RED;
 
   for (let r = 0; r < 10; r++) {
     for (let c = 0; c < 9; c++) {
       const p = board[r][c];
       if (!p || p[0] !== color) continue;
 
-      // Piece occupying a central file
       if (isCenterFile(c)) {
         const bonus = (p[2] === 'r' || p[2] === 'c') ? 25 : (p[2] === 'n' ? 20 : 10);
         score += bonus;
       }
-      // Piece on center square
-      if (isCenterSquare(r, c)) {
-        score += 15;
-      }
-
-      // Attacking a center square: count enemy pieces that attack this square
-      // (we reward our pieces attacking center squares)
-      if (pieceAttacksSquare(board, r, c, r, c, color)) {
-        // piece attacks its own square — skip (handled by pieceAttacksSquare guard)
-      }
+      if (isCenterSquare(r, c)) score += 15;
     }
   }
 
-  // Count how many of the 4 central squares (3,3),(3,5),(5,3),(5,5) we attack
-  const centerSquares = [[3,3],[3,5],[5,3],[5,5]];
+  // Count how many of the four central squares we attack.
+  // CODE GUARD: must stay byte-identical to evaluateCenterControlFromGrids —
+  // rows 4/5 are the true centre (see Guard 8 rotation symmetry).
+  const centerSquares = [[4, 3], [4, 5], [5, 3], [5, 5]];
   for (const [cr, cc] of centerSquares) {
-    if (countAttackers(board, cr, cc, color) > 0) score += 20;
+    if (countDefenders(board, cr, cc, color) > 0) score += 20;
   }
 
   return score;
 }
 
-// Piece coordination: reward defended pieces, penalize attacked (hanging)
-// pieces. Value-aware: losing a rook to a cannon is worse than losing a pawn
-// to a rook.
+// Reference coordination implementation — used ONLY by the load-time
+// attack-grid parity guard above. Value-aware: an attacked piece costs more
+// when it is outnumbered (attackers > defenders).
 function evaluateCoordination(board, color) {
   let score = 0;
-  const enemy = color === RED ? BLACK : RED;
 
   for (let r = 0; r < 10; r++) {
     for (let c = 0; c < 9; c++) {
@@ -860,16 +713,11 @@ function evaluateCoordination(board, color) {
 
       const attackers = countAttackers(board, r, c, color);
       const defenders = countDefenders(board, r, c, color);
-
       if (attackers > defenders) {
-        // Hanging: penalize by piece value, scaled by how badly we're outnumbered.
-        // Multiplier kept small (2) because quiescence search already handles
-        // recaptures tactically — evaluation should only nudge, not dominate.
         const shortage = attackers - defenders;
         const value = PIECE_VALUE[p[2]] || 0;
-        score -= shortage * value * 2;
+        score -= Math.min(shortage * Math.round(value * 0.1), 200);
       } else if (defenders > attackers && defenders > 0) {
-        // Well-defended piece: small bonus
         score += (defenders - attackers) * 10;
       }
     }
@@ -879,40 +727,10 @@ function evaluateCoordination(board, color) {
 }
 
 // Board score from `color`'s point of view (positive = good for `color`).
-// All positional terms are computed from principled features — mobility,
-// king safety, center control, coordination — not hard-coded piece-square
-// tables. Hard-coded numbers appear only in code guards (Phase 8).
 export function evaluateBoard(board, color) {
   return evaluateBoardBreakdown(board, color).total;
 }
-
-/**
- * Count how many advisors/elephants have moved away from their starting
- * squares. Returns a centipawn penalty (positive = more defenders moved =
- * weaker position for the side whose pieces moved).
- * Applied symmetrically: Red's moved defenders reduce redScore;
- * Black's moved defenders increase redScore (bad for Black = good for Red).
- */
-function countPalaceDefendersMoved(board) {
-  let penalty = 0;
-
-  // Red advisors start at (7,3),(7,5); Red elephants at (7,2),(7,6)
-  const redDefenderStarts = [[7, 2], [7, 3], [7, 5], [7, 6]];
-  for (const [r, c] of redDefenderStarts) {
-    const piece = board[r][c];
-    if (!piece || piece !== 'r_a' && piece !== 'r_b') penalty += 15; // defender moved away
-  }
-
-  // Black advisors start at (0,3),(0,5); Black elephants at (0,2),(0,6)
-  const blackDefenderStarts = [[0, 2], [0, 3], [0, 5], [0, 6]];
-  for (const [r, c] of blackDefenderStarts) {
-    const piece = board[r][c];
-    if (!piece || piece !== 'b_a' && piece !== 'b_b') penalty -= 15; // defender moved away (bad for Black)
-  }
-
-  return penalty;
-}
-// #endregion (countPalaceDefendersMoved removed — replaced by evaluateKingSafety)
+// #endregion
 
 // #region CELL 2b: 威脅偵測 (誰在吃誰、誰能防守)
 // Threat detection: given a square, count how many enemy pieces attack it
@@ -1014,62 +832,6 @@ function countDefenders(board, row, col, ownerColor) {
   return count;
 }
 
-// True if the piece at (row, col) of `color` is "effectively hanging":
-// the opponent can capture it with a piece cheaper than the piece itself
-// (bad exchange even if we recapture), OR the piece is outnumbered by
-// attackers. Kings are excluded (cannot be captured).
-function isPieceHanging(board, row, col, color) {
-  const piece = board[row][col];
-  if (!piece) return false;
-  const pieceValue = PIECE_VALUE[piece[2]] || 0;
-  const by = color === RED ? BLACK : RED;
-
-  let cheapestAttackerValue = Infinity;
-  let attackerCount = 0;
-  let defenderCount = 0;
-
-  for (let r = 0; r < 10; r++) {
-    for (let c = 0; c < 9; c++) {
-      const p = board[r][c];
-      if (!p) continue;
-      if (p[0] === by && pieceAttacksSquare(board, r, c, row, col, by)) {
-        attackerCount++;
-        const v = PIECE_VALUE[p[2]] || 0;
-        if (v < cheapestAttackerValue) cheapestAttackerValue = v;
-      } else if (p[0] === color && !(r === row && c === col) && pieceAttacksSquare(board, r, c, row, col, color)) {
-        defenderCount++;
-      }
-    }
-  }
-
-  if (attackerCount === 0) return false;
-
-  // Hanging if a cheaper attacker can capture (bad exchange even with recapture),
-  // or if attackers outnumber defenders.
-  return cheapestAttackerValue < pieceValue || attackerCount > defenderCount;
-}
-
-// Simulate `move` on a copy of `board`, then return true if any piece of
-// `side` is left hanging (en prise) in the resulting position.
-function positionHasHangingPiecesAfterMove(board, side, move) {
-  const sim = board.map((row) => row.slice());
-  makeMove(sim, move);
-  return positionHasHangingPieces(sim, side);
-}
-
-// Return true if any piece of `side` is hanging (attacked more than defended)
-// in `board`. Kings are excluded (cannot be captured).
-function positionHasHangingPieces(board, side) {
-  for (let r = 0; r < 10; r++) {
-    for (let c = 0; c < 9; c++) {
-      const piece = board[r][c];
-      if (piece && piece[0] === side && piece[2] !== 'k' && isPieceHanging(board, r, c, side)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
 // #endregion
 
 // #region CELL 3: 快速走法產生與將軍偵測
@@ -1360,6 +1122,15 @@ function generateMoves(board, color, legalOnly = true) {
   return legal;
 }
 
+function hasLegalMove(board, color) {
+  return generateMoves(board, color, false).some((move) => {
+    makeMove(board, move);
+    const legal = !isInCheckFast(board, color);
+    unmakeMove(board, move);
+    return legal;
+  });
+}
+
 // Public helper kept for parity with the rest of the app
 // ({ from: {row,col}, to: {row,col} } objects, never touches the input board).
 export function generateLegalMoves(board, color) {
@@ -1531,10 +1302,9 @@ function addKiller(ply, m) {
 //   1. Transposition table best move (handled by caller — PV move first)
 //   2. Captures (MVV-LVA: big victim, small attacker)
 //   3. Killer moves (caused beta cutoff at this ply before)
-//   4. History heuristic (caused beta cutoffs historically)
-//   5. Gives check (forcing move)
-// No hard-coded point bonuses — captures use material values, everything else
-// is learned from the search itself.
+//   4. Checking moves (forcing moves; flagged by generateMoves)
+//   5. History heuristic (caused beta cutoffs historically)
+// Captures use material values; killers/history are learned from the search.
 function orderMoves(moves, ply, ttMove) {
   moves.sort((a, b) => {
     // TT move first
@@ -1557,15 +1327,13 @@ function orderMoves(moves, ply, ttMove) {
     const aKiller = getKiller(ply, a) ? 1 : 0;
     const bKiller = getKiller(ply, b) ? 1 : 0;
     if (aKiller !== bKiller) return bKiller - aKiller;
+    // Checking moves (forcing) before ordinary quiet moves.
+    const aCheck = a.givesCheck ? 1 : 0;
+    const bCheck = b.givesCheck ? 1 : 0;
+    if (aCheck !== bCheck) return bCheck - aCheck;
     // History heuristic
     return getHistory(b) - getHistory(a);
   });
-}
-
-function moveOrderScore(m) {
-  // Kept for backward compatibility; ordering now done in orderMoves()
-  // with history/killer/capture scoring. Returns capture score only.
-  return captureScore(m);
 }
 
 function outOfTime(ctx) {
@@ -1613,58 +1381,68 @@ class TranspositionTable {
   }
 }
 
-// Captures-only quiescence extension with depth cap.
-// Avoids the horizon effect by examining captures until the position is quiet.
-// When in check, also generates evasions (check responses).
+// Quiescence search with depth cap.
+// Avoids the horizon effect by extending forcing lines:
+//   * Not in check and not stalemated: captures only. Stand-pat is legal, so alpha-beta cutoffs
+//     and delta pruning apply.
+//   * In check: ALL legal evasions are searched (a side in check may never
+//     stand pat or prune). If no legal evasion exists it is checkmate.
 //
 // Quiescence continues until:
-//   * qDepth reaches 0 (cap at 6 ply to prevent explosion), or
-//   * No more captures/evasions available, or
-//   * Stand-pat score is outside [alpha, beta] (alpha-beta cutoff), or
-//   * Delta pruning: standPat - delta < alpha and not in check (quiet position
-//     can't improve enough to matter)
-// Returns standPat for quiet positions.
-// Returns -MATE_SCORE + ply if the side to move is checkmated in quiescence.
+//   * qDepth reaches 0 (cap at 6 plies to prevent explosion), or
+//   * No more captures/evasions are available, or
+//   * (not in check) stand-pat score is outside [alpha, beta], or
+//   * (not in check) delta pruning: even capturing the most valuable enemy
+//     piece cannot reach alpha — standPat + delta < alpha.
+//     CODE GUARD: the comparison MUST be standPat + delta < alpha. The old
+//     inverted form (standPat - delta < alpha) was always true after the
+//     alpha clamp and silently disabled quiescence (v1.1.78).
+// Returns the node-relative score; -MATE_SCORE + ply if checkmated.
 const QUIESCE_MAX_DEPTH = 6;
-const QUIESCE_DELTA = 300; // centipawns — skip captures that can't improve alpha
+// Max single-capture gain is a chariot (900) + PST margin; only prune a
+// quiet node when even that cannot lift standPat to alpha.
+const QUIESCE_DELTA = 1000;
 
 function quiesce(board, color, alpha, beta, ctx, tt, history, qDepth = QUIESCE_MAX_DEPTH, ply = 0) {
+  ctx.maxPly = Math.max(ctx.maxPly || 0, ply);
   ctx.qNodes = (ctx.qNodes || 0) + 1;
   if (outOfTime(ctx)) return 0;
 
-  const standPat = evaluateBoard(board, color);
-  if (standPat >= beta) return standPat;
-  if (standPat > alpha) alpha = standPat;
-
+  // Xiangqi stalemate loses too; terminal truth precedes every stand-pat cutoff.
+  if (!hasLegalMove(board, color)) return -MATE_SCORE + ply;
   const inCheck = isInCheckFast(board, color);
+  const staticEval = evaluateBoard(board, color);
+  const standPat = inCheck ? -Infinity : staticEval;
 
-  // Depth cap: if we're out of quiesce depth, stop and return stand-pat.
-  if (qDepth <= 0) {
-    return standPat;
+  if (!inCheck) {
+    // Stand-pat is only legal when not in check.
+    if (standPat >= beta) return standPat;
+    if (standPat > alpha) alpha = standPat;
+    if (qDepth <= 0) return standPat;
+    // Delta pruning: if even winning the most valuable enemy piece cannot
+    // lift the score to alpha, stop here with the stand-pat bound.
+    if (standPat + QUIESCE_DELTA < alpha) return standPat;
   }
 
-  // Delta pruning: in a quiet position (not in check), if even capturing the
-  // most valuable enemy piece wouldn't improve alpha, skip quiescence.
-  if (!inCheck && standPat - QUIESCE_DELTA < alpha) {
-    return alpha;
-  }
+  // In check: full evasion generator. Quiet: legal captures only.
+  const moves = inCheck
+    ? generateMoves(board, color, true)
+    : generateCaptureMoves(board, color);
+  orderMoves(moves, ply, null);
 
-  // Generate moves: capture-only (cheap legality path) when quiet; when in
-  // check, all evasions are needed so fall back to the full generator.
-  let moves;
-  if (inCheck) {
-    moves = generateMoves(board, color, true);
-  } else {
-    moves = generateCaptureMoves(board, color);
-  }
-  orderMoves(moves, 0, null);
-
-  // No legal moves in quiescence: checkmate (in check) or stalemate (not in check).
-  // Prefer faster mates (node-relative mate score).
   if (moves.length === 0) {
+    // No legal moves while in check = checkmate; prefer faster mates. (Not in
+    // check, having no captures only means there is nothing forcing to search.)
     return inCheck ? -MATE_SCORE + ply : standPat;
   }
 
+  if (inCheck && qDepth <= 0) {
+    // Beyond the cap while in check: evasions exist (no mate), so fall back to
+    // the static score — never a stand-pat "pass" score or further recursion.
+    return staticEval;
+  }
+
+  let best = standPat; // -Infinity when in check: no passing allowed
   for (const m of moves) {
     makeMove(board, m);
 
@@ -1672,39 +1450,30 @@ function quiesce(board, color, alpha, beta, ctx, tt, history, qDepth = QUIESCE_M
     const childHash = hashBoard(board, opposite(color));
     history.push(childHash);
 
-    // Repetition: threefold = draw (score 0) — history already includes the
-    // child position as its last element, so >= 3 occurrences = threefold.
-    if (countPositionOccurrences(history, childHash) >= 3) {
-      history.pop();
-      unmakeMove(board, m);
-      return 0;
-    }
-
     const score = -quiesce(board, opposite(color), -beta, -alpha, ctx, tt, history, qDepth - 1, ply + 1);
     history.pop();
     unmakeMove(board, m);
     if (ctx.aborted) return 0;
-    if (score >= beta) return score;
-    if (score > alpha) alpha = score;
+
+    if (score > best) best = score;
+    if (best >= beta) return best;
+    if (best > alpha) alpha = best;
   }
 
-  return alpha;
+  return best;
 }
 
 function negamax(board, color, depth, alpha, beta, ply, ctx, tt, history, cfg, checkExt = 0) {
+  ctx.maxPly = Math.max(ctx.maxPly || 0, ply);
   if (outOfTime(ctx)) return 0;
 
-  // Hash ONCE per node — reused for repetition, TT probe, ttMove and TT store
+  // Hash ONCE per node — reused for TT probe, ttMove and TT store
   // (previously computed up to 3 times per node).
   const boardHash = hashBoard(board, color);
 
-  // Repetition scoring BEFORE the TT probe: a TT hit must never override the
-  // game-state truth that this position repeats (draw). `history` is the
-  // shared position stack and already ends with THIS position's hash (pushed
-  // by the parent), so >= 2 occurrences = twofold repetition.
-  if (history && countPositionOccurrences(history, boardHash) >= 2) {
-    return 0; // draw by repetition
-  }
+  // Repeated positions are not drawable search terminals. The controller
+  // supplies forbidden root moves using full history and check attribution;
+  // bounded depth/quiescence already prevents infinite search cycles.
 
   // Transposition table lookup (mate scores are stored node-relative and
   // re-adjusted by the current ply so mate DISTANCES stay correct across
@@ -1730,14 +1499,14 @@ function negamax(board, color, depth, alpha, beta, ply, ctx, tt, history, cfg, c
   if (depth <= 0) {
     // Check extension: when in check at the horizon, search one more ply of
     // full legal moves (not just captures) so we don't miss forced mates just
-    // beyond the search horizon. Limited to 2 extensions to prevent explosion.
-    if (inCheck && checkExt < 2) {
+    // beyond the search horizon. Extensions default to a cap of 2.
+    if (inCheck && checkExt < (cfg.maxCheckExtensions ?? 2)) {
       depth = 1;
     } else {
       if (cfg.useQuiescence) {
-        return quiesce(board, color, alpha, beta, ctx, tt, history, QUIESCE_MAX_DEPTH, ply);
+        return quiesce(board, color, alpha, beta, ctx, tt, history, cfg.quiescenceDepth ?? QUIESCE_MAX_DEPTH, ply);
       } else {
-        // Easy mode: static evaluation only (no quiescence = horizon effect)
+        if (!hasLegalMove(board, color)) return -MATE_SCORE + ply;
         return evaluateBoard(board, color);
       }
     }
@@ -1857,73 +1626,55 @@ function assertValidAIMove(board, color, move) {
   if (!ok) throw new Error(`AI returned an illegal move: ${JSON.stringify(move)}`);
 }
 
-/**
- * Returns true if `move` leaves the moved piece en prise: after making the
- * move, the opponent has a legal capture of the moved piece at its destination
- * square. Kings are excluded (cannot be captured). Moves that themselves
- * capture a piece are not "hanging" — they are trades, not gifts.
- * Used as a safety net so the AI never gifts pieces for free, especially at
- * shallow search depths.
- *
- * `move` is an internal move record {fr, fc, tr, tc, captured, attacker}.
- */
-function isMoveHangingPiece(board, color, move) {
-  if (!move) return false;
-
-  // Simulate the move on a copy to see what piece lands where.
-  const sim = board.map((row) => row.slice());
-  const piece = sim[move.fr][move.fc];
-  sim[move.tr][move.tc] = piece;
-  sim[move.fr][move.fc] = null;
-
-  const movedPiece = sim[move.tr][move.tc];
-  if (!movedPiece) return false;
-  if (movedPiece[2] === 'k') return false; // kings cannot be captured
-
-  const opponent = opposite(color);
-  const oppMoves = getAllLegalMoves(sim, opponent);
-
-  return oppMoves.some(m => {
-    // Can the opponent capture the moved piece at its destination?
-    if (m.to.row !== move.tr || m.to.col !== move.tc) return false;
-    const victim = sim[m.to.row][m.to.col];
-    if (!victim || victim[0] !== color) return false;
-    // Only count as "hanging" if the attacker is not more valuable than the victim
-    // (avoids calling a sound sacrifice "hanging").
-    const attackerValue = PIECE_VALUE[victim[2]] || 0;
-    const victimValue = PIECE_VALUE[movedPiece[2]] || 0;
-    return attackerValue <= victimValue;
-  });
-}
-
 export async function findBestMoveWithStats(board, color, difficulty = 'medium', history = [], options = {}) {
   const baseCfg = DIFFICULTY[difficulty] || DIFFICULTY.medium;
   const cfg = { ...baseCfg, ...(options || {}) };
   const startedAt = Date.now();
 
+  // Fresh killer table per search (killers are ply-local; stale entries from
+  // previous moves/games must not bias this search's ordering). Cap the
+  // long-lived history heuristic so it cannot grow without bound.
+  KILLERS.clear();
+  if (HISTORY.size > 200000) HISTORY.clear();
+
   // Search on a private copy so a bug can never corrupt the live board.
   const work = board.map((row) => row.slice());
-  const rootMoves = generateMoves(work, color, true);
+  const allRootMoves = generateMoves(work, color, true);
 
-  // --- Opening book: play principled moves without searching ---
-  // Check book before searching so the AI never opens with a weak move
-  // like 炮2進3 (cannon advances without development).
-  const bookMove = openingBookMove(work, color);
-  if (bookMove) {
-    return {
-      move: bookMove,
-      stats: makeSearchStats(1, 1, Date.now() - startedAt),
-    };
+  // Repetition prevention: callers may ban root moves that would recreate a
+  // previous position a third time (Chinese Chess repeated-moves rule). The
+  // filter applies BEFORE root search so a banned move
+  // can never be chosen. The legality CODE GUARD below still checks against
+  // the UNFILTERED generator output (banned moves are legal, just forbidden).
+  const bannedKeys = new Set(
+    (Array.isArray(options && options.bannedMoves) ? options.bannedMoves : []).map(
+      (b) => `${b.from.row},${b.from.col}|${b.to.row},${b.to.col}`
+    )
+  );
+  let rootMoves = allRootMoves;
+  if (bannedKeys.size > 0) {
+    rootMoves = allRootMoves.filter(
+      (m) => !bannedKeys.has(`${m.fr},${m.fc}|${m.tr},${m.tc}`)
+    );
   }
 
-  // CODE GUARD: every AI-generated root move must be legal per rules.js.
+  // CODE GUARD: every AI-generated root move must be legal per rules.js and
+  // every rules.js legal move must be present (exact two-way parity).
   const rulesMoves = rulesGetAllLegalMoves(work, color);
-  const aiRootKeys = new Set(rootMoves.map(m => `${m.fr},${m.fc}|${m.tr},${m.tc}`));
-  for (const rm of rulesMoves) {
-    const key = `${rm.from.row},${rm.from.col}|${rm.to.row},${rm.to.col}`;
+  const aiRootKeys = new Set(allRootMoves.map(m => `${m.fr},${m.fc}|${m.tr},${m.tc}`));
+  const rulesRootKeys = new Set(rulesMoves.map(m => `${m.from.row},${m.from.col}|${m.to.row},${m.to.col}`));
+  for (const key of rulesRootKeys) {
     if (!aiRootKeys.has(key)) {
       throw new Error(
         `AI move generator missing legal move at root: ${key}. ` +
+        'ai.js generators diverged from rules.js — keep them in sync.'
+      );
+    }
+  }
+  for (const key of aiRootKeys) {
+    if (!rulesRootKeys.has(key)) {
+      throw new Error(
+        `AI move generator produced illegal move at root: ${key}. ` +
         'ai.js generators diverged from rules.js — keep them in sync.'
       );
     }
@@ -1955,9 +1706,9 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
   let bestMoveScore = -Infinity;
   let depthReached = 0;
   let completedScores = null; // root move scores of the last completed depth
-  let mateFound = false;
 
   for (let depth = 1; depth <= cfg.maxDepth; depth++) {
+    const iterStart = Date.now();
     const moves = rootMoves.slice();
     // Search last iteration's best move first (PV move ordering)
     const idx = moves.findIndex(m =>
@@ -1993,12 +1744,7 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
         bestScore = score;
         bestThisDepth = m;
       }
-      // Randomized levels (beginner) need TRUE scores for every root move:
-      // with alpha narrowing, non-best moves return fail-low UPPER BOUNDS
-      // that equal alpha, which would masquerade as ties in the
-      // randomTolerance filter. Keep the root window open for those levels
-      // (cheap — beginner searches depth 2). Other levels narrow as normal.
-      if (!cfg.randomTolerance && score > alpha) alpha = score;
+      if (score > alpha) alpha = score;
     }
 
     // Discard a partial iteration (its scores are unreliable).
@@ -2010,22 +1756,14 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
     }
     depthReached = depth;
     // A forced win was found; deeper search cannot improve on it.
-    if (bestScore >= MATE_SCORE - 1000) { mateFound = true; break; }
-  }
-
-  // Phase 4 — beginner randomization: from the last COMPLETED depth's root
-  // scores, pick uniformly among moves within cfg.randomTolerance of the
-  // best. Forced mates bypass randomization (always play the mating move).
-  if (
-    cfg.randomTolerance > 0 &&
-    completedScores && completedScores.length > 1 &&
-    !mateFound
-  ) {
-    const candidates = completedScores.filter(
-      (e) => e.score >= bestMoveScore - cfg.randomTolerance
-    );
-    if (candidates.length > 1) {
-      bestMove = candidates[Math.floor(Math.random() * candidates.length)].move;
+    if (bestScore >= MATE_SCORE - 1000) break;
+    // Soft-time cutoff: an iteration's cost grows severalfold with depth, so
+    // starting a depth that cannot finish only wastes the remaining budget
+    // (the aborted iteration is discarded and the previous depth's move kept).
+    // Skip it when the estimated next iteration would exceed the budget.
+    if (depth < cfg.maxDepth) {
+      const iterMs = Date.now() - iterStart;
+      if (Date.now() - startedAt + iterMs * 3 > cfg.timeMs) break;
     }
   }
 
@@ -2042,12 +1780,12 @@ export async function findBestMoveWithStats(board, color, difficulty = 'medium',
 
   return {
     move: toPublicMove(bestMove),
-    stats: makeSearchStats(ctx.nodes, depthReached, Date.now() - startedAt, ctx.qNodes, ctx.pvsReSearches)
+    stats: { ...makeSearchStats(ctx.nodes, depthReached, Date.now() - startedAt, ctx.qNodes, ctx.pvsReSearches), maxPly: ctx.maxPly || 0 }
   };
 }
 
-export async function findBestMove(board, color, difficulty = 'medium', history = []) {
-  return (await findBestMoveWithStats(board, color, difficulty, history)).move;
+export async function findBestMove(board, color, difficulty = 'medium', history = [], options = {}) {
+  return (await findBestMoveWithStats(board, color, difficulty, history, options)).move;
 }
 
 // #region CODE GUARD: AI move generator vs rules.js consistency

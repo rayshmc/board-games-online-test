@@ -15,6 +15,7 @@ import {
 import { sounds } from './audio.js';
 import { STRINGS, formatGomokuString } from './strings.js';
 import { GameBase } from '../shared/game-base.js';
+import { getRuleFlag } from '../shared/rule-flags.js';
 
 
 // ============================================================
@@ -101,6 +102,8 @@ class GomokuGame extends GameBase {
     super();
 
     this.swap2 = swap2;
+    /** @type {string | null} */
+    this.roomId = null;
 
     this.canvas = document.getElementById(this.getCanvasId());
     this.renderer = this.createRenderer(this.canvas);
@@ -200,12 +203,9 @@ class GomokuGame extends GameBase {
 
     const cell = this.renderer.getCellFromPoint(x, y);
     if (cell && this.board[cell.row][cell.col] === null) {
-      // Only show the preview for valid moves. Under Renju rules, Black
-      // cannot play forbidden moves (overline / double-three / double-four);
-      // showing a preview there misleads the player into clicking a cell that
-      // will be rejected. CODE GUARD: keep this check in sync with makeMove's
-      // forbidden-move validation (configurable-rules.js makeMove / isForbiddenMove).
-      const wouldBeForbidden = this.turn === BLACK && isForbiddenMove(this.board, cell.row, cell.col, BLACK, BOARD_SIZE);
+      // Local games use freestyle; online previews follow the online rule flag.
+      const wouldBeForbidden = this.roomId && getRuleFlag('gomoku', 'forbiddenMoves')
+        && this.turn === BLACK && isForbiddenMove(this.board, cell.row, cell.col, BLACK, BOARD_SIZE);
       this.previewMove = wouldBeForbidden ? null : cell;
     } else {
       this.previewMove = null;
@@ -226,7 +226,8 @@ class GomokuGame extends GameBase {
     }
 
     const moveColor = this.turn;
-    const result = makeMove(this.board, row, col, moveColor, BOARD_SIZE);
+    const forbiddenMoves = !!this.roomId && getRuleFlag('gomoku', 'forbiddenMoves');
+    const result = makeMove(this.board, row, col, moveColor, BOARD_SIZE, forbiddenMoves);
     
     if (!result.success) {
       // Rejected move (e.g. forbidden overline / Renju 長連): resize() in

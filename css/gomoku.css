@@ -1,9 +1,6 @@
 /* #region CELL 10: 五子棋 UI 佈局與回合指示器樣式 */
-/* Local mode: the move-record panel is absolutely positioned in the left margin
-   (see below), so it does not consume layout width. The wrapper therefore only
-   needs to reserve the same 21rem of vertical chrome as online mode, leaving the
-   board itself at 100vh - 23rem in both modes (the 2rem wrapper padding plus the
-   21rem chrome). Keeping the wrapper centered keeps the board centered too. */
+/* Desktop record/board columns and responsive stacking are defined in
+   responsive-modern.css. Keep the record panel in that layout flow. */
 #view-gomoku .gomoku-game-wrapper {
   display: flex;
   flex-direction: column;
@@ -23,12 +20,7 @@
   }
 }
 
-/* ONLINE mode: the wrapper carries BOTH side panels (move record 12.5rem +
-   spectator/chat 17.5rem + two 1rem gaps + 2rem wrapper padding = 34rem), i.e.
-   32rem of panels/gaps beyond the bare board. The local wrapper has no layout
-   panel (the record panel floats in the margin), so this rule is 32rem wider
-   than the local one, and the board itself stays at the same 100vh - 23rem in
-   both modes.
+/* ONLINE mode: reserve space for the record and spectator/chat side panels.
    Higher specificity (ID + class) guarantees it overrides the base
    #view-gomoku .gomoku-game-wrapper rule. */
 #view-gomoku.body-online-gomoku .gomoku-game-wrapper,
@@ -51,7 +43,7 @@ body.online-gomoku #view-gomoku .gomoku-game-wrapper {
 }
 
 /* Use the shared flex layout from record.css for board-and-record:
-   order 1: move-record-panel (left, absolutely positioned in local mode)
+   order 1: move-record-panel (left)
    order 2: board-container (center)
    order 3: online-side-column (right) */
 #view-gomoku .board-and-record {
@@ -63,7 +55,6 @@ body.online-gomoku #view-gomoku .gomoku-game-wrapper {
   min-height: 0;
   /* Stretch to fill wrapper width despite align-items: center on parent */
   align-self: stretch;
-  /* Anchor for the absolutely positioned local move-record panel. */
   position: relative;
 }
 
@@ -74,14 +65,9 @@ body.online-gomoku #view-gomoku .gomoku-game-wrapper {
   order: 2;
 }
 
-/* Move-record panel. In local mode it floats to the LEFT of the board (outside
-   the flex flow) so the board stays centered on the page. Online mode restores
-   it to a normal in-row panel below. */
+/* The shared desktop grid reserves a column to the left of the board. */
 #view-gomoku .move-record-panel {
-  position: absolute;
-  top: 0;
-  right: 100%;
-  margin-right: 1rem;
+  position: static;
   width: 12.5rem;
   max-height: 40vh;
   flex: 0 0 12.5rem;

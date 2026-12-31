@@ -9,10 +9,11 @@ import {
 import { CardRenderer } from './board.js';
 import { sounds } from './audio.js';
 import { GameBase } from '../shared/game-base.js';
+import { normalizeCardArray } from '../online-shared/firebase-normalizers.js';
 import { formatDouDizhuString, STRINGS } from './strings.js';
 import { getAIPlay, getAIBid, AI_DIFFICULTY } from './ai.js';
 // Import the Dou Dizhu specific showToast for internal use
-import { showToast as showDoudizhuToast } from './toast.js';
+import { clearToast, showToast as showDoudizhuToast } from './toast.js';
 
 export class DouDizhuGame extends GameBase {
   constructor() {
@@ -46,6 +47,7 @@ export class DouDizhuGame extends GameBase {
     this.humanIndex = 0; // Human is always player 0
     this.aiDifficulty = 'medium';
     this._aiTimer = null;
+    this._redealTimer = null;
     this._aiThinking = false;
     
     // Local player's hand (player 0)
@@ -141,7 +143,6 @@ export class DouDizhuGame extends GameBase {
    * Start a new game (hotseat)
    */
   configureHotseat() {
-    this.cancelPendingAI();
     this.aiColor = null;
     this.humanIndex = 0;
     // Ensure Dou Dizhu section is visible (fix for cross-contamination hiding)
@@ -155,7 +156,6 @@ export class DouDizhuGame extends GameBase {
    * Both farmers (the two non-human seats) are driven by the AI engine.
    */
   configureAI({ aiIndex = 1, humanIndex = 0, difficulty = 'medium' } = {}) {
-    this.cancelPendingAI();
     this.aiColor = (aiIndex === humanIndex) ? (humanIndex === 0 ? 1 : 0) : aiIndex;
     this.humanIndex = humanIndex;
     this.aiDifficulty = difficulty;
@@ -169,8 +169,15 @@ export class DouDizhuGame extends GameBase {
    * Start a new game (deal cards, begin bidding)
    */
   startNewGame() {
-    this.cancelPendingOverlay();
+    clearToast();
+    this.cancelPendingAI();
+    this.clearOverlay();
     this.setRestartAttention(false);
+    this.history = [];
+    if (!this.roomId) {
+      this.moves = [];
+      this.renderMoveRecord();
+    }
     
     // Reset state
     this.phase = 'bidding';
@@ -225,27 +232,30 @@ export class DouDizhuGame extends GameBase {
       this.selectedIndices.clear();
     }
 
-    const viewedRole = this.landlordIndex === displayedOwner ? 'landlord' :
-      (displayedOwner === -1 ? 'spectator' : 'farmer');
+    const viewedRole = displayedOwner === -1 ? 'spectator' :
+      (this.landlordIndex === displayedOwner ? 'landlord' : 'farmer');
+
+    if (this.hintPlayEl) {
+      const move = this.getLastMoveRecord();
+      const seatNames = ['玩家一', '玩家二', '玩家三'];
+      this.hintPlayEl.textContent = move
+        ? `${seatNames[move.playerIndex]} ${move.type === 'pass' ? '不出' : STRINGS.cardTypeNames[move.type] || move.type}`
+        : '';
+    }
 
     this.renderer.updateState({
-      handCards: this.hands[displayedOwner],
+      handCards: this.hands[displayedOwner] ?? [],
+      handSizes: this.hands.map(hand => hand.length),
       bottomCards: this.bottomCards,
-      playedPiles: this.playHistory.reduce((piles, play) => {
-        if (play.type !== 'pass') {
-          if (!piles[play.playerIndex]) piles[play.playerIndex] = [];
-          piles[play.playerIndex].push({ cards: play.cards, type: play.type });
-        }
-        return piles;
-      }, [[], [], []]),
-      lastPlay: this.lastPlay ? { cards: this.lastPlay.cards, type: this.lastPlay.type } : null,
+      playerNames: [0, 1, 2].map(i => this.getPlayerName(i)),
+      lastPlay: this.lastPlay,
       currentPlayer: this.currentPlayer,
       playerRole: viewedRole,
       landlordIndex: this.landlordIndex,
       showBottomCards: this.phase === 'playing' && this.landlordIndex !== -1,
       selectedIndices: Array.from(this.selectedIndices),
       phase: this.phase,
-      isHotseat: !this.isPvE(),
+      isHotseat: !this.roomId && !this.isPvE(),
       humanIndex: this.humanIndex
     });
   }
@@ -254,8 +264,8 @@ export class DouDizhuGame extends GameBase {
    * The seat whose hand the renderer should display
    */
   getDisplayedHandOwner() {
-    if (this.isPvE()) return this.humanIndex;
-    // Hotseat / online fallback: show the acting player's hand
+    if (this.roomId && this.role === 'spectator') return -1;
+    if (this.roomId || this.isPvE()) return this.humanIndex;
     return this.currentPlayer >= 0 ? this.currentPlayer : this.humanIndex;
   }
   
@@ -341,10 +351,13 @@ export class DouDizhuGame extends GameBase {
    */
   restoreState(state) {
     if (!state) return;
+    this._pendingResult = null;
+    this.selectedIndices.clear();
+    this.cancelPendingAI();
     this.phase = state.phase || 'idle';
-    this.hands = state.hands || [[], [], []];
-    this.bottomCards = state.bottomCards || [];
-    this.landlordIndex = state.landlordIndex || -1;
+    this.hands = [0, 1, 2].map(seat => normalizeCardArray(state.hands?.[seat]));
+    this.bottomCards = normalizeCardArray(state.bottomCards);
+    this.landlordIndex = state.landlordIndex ?? -1;
     this.currentBid = state.currentBid || 0;
     this.bidHistory = state.bidHistory || [];
     this.currentPlayer = state.currentPlayer || 0;
@@ -393,9 +406,8 @@ export class DouDizhuGame extends GameBase {
    * Handle bid action (1, 2, 3, or pass)
    */
   makeBid(bid) {
-    if (this.phase !== 'bidding') return;
-    // PvE: only the human may bid. Hotseat: whoever's turn it is bids.
-    if (this.isPvE() && this.currentPlayer !== this.humanIndex) return;
+    if (this.phase !== 'bidding' || this._redealTimer !== null) return;
+    if (this.currentPlayer !== this.getDisplayedHandOwner()) return;
     
     const validBids = getValidBids(this.bidHistory);
     if (bid !== PASS && !validBids.includes(bid)) {
@@ -427,7 +439,9 @@ export class DouDizhuGame extends GameBase {
       if (result.winnerIndex === null) {
         // Misdeal - redeal
         showDoudizhuToast(formatDouDizhuString('misdeal'));
-        setTimeout(() => this.startNewGame(), 1500);
+        if (this.roomId) return this.startNewGame();
+        this._redealTimer = setTimeout(() => this.startNewGame(), 1500);
+        this.updateStatus(formatDouDizhuString('misdeal'));
         return;
       }
       
@@ -515,9 +529,7 @@ export class DouDizhuGame extends GameBase {
     if (this.phase !== 'playing') return;
     if (this.isGameOver) return;
     
-    // PvE: only the human's own turn allows selection.
-    // Hotseat: the acting player selects from their (displayed) hand.
-    if (this.isPvE() && this.currentPlayer !== this.humanIndex) return;
+    if (this.currentPlayer !== this.getDisplayedHandOwner()) return;
     
     if (this.selectedIndices.has(index)) {
       this.selectedIndices.delete(index);
@@ -536,8 +548,7 @@ export class DouDizhuGame extends GameBase {
    */
   handlePlayClick() {
     if (this.phase !== 'playing') return;
-    // In PvE mode, only human player can play; in hotseat, any player on their turn
-    if (this.isPvE() && this.currentPlayer !== this.humanIndex) return;
+    if (this.currentPlayer !== this.getDisplayedHandOwner()) return;
     if (this.selectedIndices.size === 0) return;
     
     const actor = this.getDisplayedHandOwner();
@@ -602,8 +613,7 @@ export class DouDizhuGame extends GameBase {
    */
   handlePassClick() {
     if (this.phase !== 'playing') return;
-    // In PvE mode, only human player can pass; in hotseat, any player on their turn
-    if (this.isPvE() && this.currentPlayer !== this.humanIndex) return;
+    if (this.currentPlayer !== this.getDisplayedHandOwner()) return;
     if (this.isGameOver) return;
     
     // Can't pass if first to play in round
@@ -649,19 +659,12 @@ export class DouDizhuGame extends GameBase {
     const playRecord = {
       playerIndex,
       type: validation.type,
-      rank: validation.rank,
+      rank: validation.rank ?? null,
       count: validation.count,
       cards: [...cards]
     };
     this.playHistory.push(playRecord);
     this.lastPlay = playRecord;
-    
-    // Show play hint above board
-    if (this.hintPlayEl) {
-      const seatNames = ['玩家一', '玩家二', '玩家三'];
-      const seatName = seatNames[playerIndex] || `玩家${playerIndex + 1}`;
-      this.hintPlayEl.textContent = `${seatName} ${STRINGS.cardTypeNames[validation.type] || validation.type}`;
-    }
     
     // Count bombs/rockets for scoring
     if (validation.type === 'bomb') this.bombs++;
@@ -701,13 +704,6 @@ export class DouDizhuGame extends GameBase {
       cards: []
     };
     this.playHistory.push(playRecord);
-    
-    // Show pass hint above board
-    if (this.hintPlayEl) {
-      const seatNames = ['玩家一', '玩家二', '玩家三'];
-      const seatName = seatNames[playerIndex] || `玩家${playerIndex + 1}`;
-      this.hintPlayEl.textContent = `${seatName} 不出`;
-    }
     
     sounds.playCardPass();
     
@@ -769,6 +765,8 @@ export class DouDizhuGame extends GameBase {
     
     const aiContext = {
       isLandlord: actor === this.landlordIndex,
+      playerIndex: actor,
+      landlordIndex: this.landlordIndex,
       playedCards: this.playHistory,
       handSize: hand.length,
       opponentHandSizes: this.hands.map((h, i) => (i === actor ? 0 : h.length))
@@ -836,6 +834,7 @@ export class DouDizhuGame extends GameBase {
     
     sounds.playWin();
     
+    this.updateRendererState();
     this.updateStatus();
     this.render();
     this.renderMoveRecord();
@@ -899,14 +898,12 @@ export class DouDizhuGame extends GameBase {
    * human's turn enables them; in hotseat every seat takes its turn.
    */
   updateActionButtonsVisibility() {
-    const bidding = this.phase === 'bidding' && !this.isGameOver;
-    const biddingActorTurn = bidding &&
-      (!this.isPvE() || this.currentPlayer === this.humanIndex);
+    const canAct = !this.isGameOver && this.currentPlayer === this.getDisplayedHandOwner();
+    const biddingActorTurn = this.phase === 'bidding' && this._redealTimer === null && canAct;
 
     const playBtn = document.getElementById('btn-doudizhu-play');
     const passBtn = document.getElementById('btn-doudizhu-pass');
-    const playing = this.phase === 'playing' && !this.isGameOver &&
-      (!this.isPvE() || this.currentPlayer === this.humanIndex);
+    const playing = this.phase === 'playing' && canAct;
     if (playBtn) playBtn.style.display = playing ? '' : 'none';
     if (passBtn) passBtn.style.display = playing ? '' : 'none';
 
@@ -924,6 +921,10 @@ export class DouDizhuGame extends GameBase {
 
   getPlayerName(index) {
     const seatNames = ['玩家一', '玩家二', '玩家三'];
+    if (this.roomId) {
+      const name = this.onlineNames?.[index] || seatNames[index];
+      return index === this.humanIndex ? `${name}（你）` : name;
+    }
     if (this.isPvE()) {
       if (index === this.humanIndex) return '你';
       if (index === this.landlordIndex) return 'AI（地主）';
@@ -933,35 +934,10 @@ export class DouDizhuGame extends GameBase {
     return seatNames[index];
   }
 
-  /**
-   * Online: populate the three-seat name bar and highlight the acting seat.
-   * Required by the shared OnlineGameBase controller.
-   */
-  renderPlayerNames(player1Name, player2Name, role) {
-    const bar = document.getElementById('doudizhu-player-name-bar');
-    if (!bar) return;
-    if (!player1Name && !player2Name) {
-      bar.classList.add('hidden');
-      return;
-    }
-    const seatName = (seatRole, fallback) => {
-      const seatRoleToSlot = {
-        landlordPlayer: 0,
-        farmer1Player: 1,
-        farmer2Player: 2
-      };
-      const slot = seatRoleToSlot[seatRole];
-      if (slot === undefined) return '';
-      const isMe = seatRole === role;
-      const label = isMe ? `${fallback}（你）` : fallback;
-      return `<span class="player-name" data-seat="${slot}">${label}</span>`;
-    };
-    bar.innerHTML = [
-      seatName('landlordPlayer', player1Name || '地主位'),
-      seatName('farmer1Player', player2Name || '農民1位'),
-      seatName('farmer2Player', player2Name || '農民2位')
-    ].join('');
-    bar.classList.remove('hidden');
+  // The table draws each name next to its own hand and count.
+  renderPlayerNames(player1Name, player2Name, role, player3Name) {
+    this.onlineNames = [player1Name, player2Name, player3Name];
+    document.getElementById('doudizhu-player-name-bar')?.classList.add('hidden');
   }
 
   /**
@@ -1008,6 +984,8 @@ export class DouDizhuGame extends GameBase {
   }
   
   cancelPendingAI() {
+    clearTimeout(this._redealTimer);
+    this._redealTimer = null;
     if (this._aiTimer) {
       clearTimeout(this._aiTimer);
       this._aiTimer = null;
@@ -1038,7 +1016,7 @@ export class DouDizhuGame extends GameBase {
       this.phase = lastState.phase || 'idle';
       this.hands = lastState.hands || [[], [], []];
       this.bottomCards = lastState.bottomCards || [];
-      this.landlordIndex = lastState.landlordIndex || -1;
+      this.landlordIndex = lastState.landlordIndex ?? -1;
       this.currentBid = lastState.currentBid || 0;
       this.bidHistory = lastState.bidHistory || [];
       this.currentPlayer = lastState.currentPlayer || 0;
@@ -1152,6 +1130,7 @@ export class DouDizhuGame extends GameBase {
 
   // Clean up audio context on teardown
   cleanupAudio() {
+    clearToast();
     sounds.cleanup();
   }
 }

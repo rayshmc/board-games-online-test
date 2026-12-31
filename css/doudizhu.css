@@ -1,41 +1,66 @@
 /* #region Dou Dizhu Styles */
 
-/* Make Dou Dizhu board larger: increase vmin budget and reduce inset so the
-   clamp() allows a bigger board, and give the game wrapper more room. */
-#view-doudizhu {
-  --board-vmin: 115vmin;
-  --board-inset: 1rem;
-}
-
-/* Dou Dizhu game wrapper adjustments - allow wider so board can expand */
+/* Use the available width for cards; the shared chess aspect ratio is too narrow. */
 #view-doudizhu .game-wrapper {
-  max-width: max(31.25rem, min(120rem, calc((100vh - 13.75rem) * 0.95 + 18.75rem)));
-  box-sizing: border-box;
+  max-inline-size: 100rem;
+  overflow: visible;
+  padding: 0;
 }
 
-@supports (height: 100dvh) {
-  #view-doudizhu .game-wrapper {
-    max-width: max(31.25rem, min(120rem, calc((100dvh - 13.75rem) * 0.95 + 18.75rem)));
-  }
-}
-
-/* Online Dou Dizhu mode - limit width to prevent board from becoming too wide */
-body.online-doudizhu .game-wrapper {
-  max-width: max(31.25rem, min(87.5rem, calc((100vh - 13.75rem) * 0.95 + 25rem)));
-  box-sizing: border-box;
-}
-
-@supports (height: 100dvh) {
-  body.online-doudizhu .game-wrapper {
-    max-width: max(31.25rem, min(87.5rem, calc((100dvh - 13.75rem) * 0.95 + 25rem)));
-  }
-}
-
-/* Allow Dou Dizhu board to expand beyond --board-size so it takes more screen
-   proportion; the grid column already gives it room via minmax(auto, ...). */
 #view-doudizhu .board-and-record .board-container {
+  aspect-ratio: auto;
+  inline-size: 100%;
   max-inline-size: none;
-  width: 100%;
+  block-size: clamp(30rem, 65dvh, 42rem);
+  max-block-size: none;
+  flex: none;
+  order: 0;
+}
+
+#doudizhu-board {
+  min-inline-size: 0;
+  min-block-size: 0;
+  touch-action: manipulation;
+}
+
+#doudizhu-toast {
+  top: 0.25rem;
+  bottom: auto;
+  width: max-content;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 40rem) {
+  body:has(#view-doudizhu:not(.hidden)) .app-version {
+    display: none;
+  }
+}
+
+@media (min-width: 56.25rem) {
+  /* Empty side tracks collapse when the record or online chat is hidden. */
+  #view-doudizhu .board-and-record {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-block-size: 30rem;
+    gap: 0.75rem;
+  }
+
+  #view-doudizhu .board-and-record .board-container {
+    block-size: 100%;
+  }
+
+  #view-doudizhu #doudizhu-move-record-panel,
+  #view-doudizhu #online-side-column-doudizhu:not(.hidden) {
+    inline-size: clamp(12rem, 18vw, 15rem);
+    min-inline-size: 0;
+  }
+
+  #view-doudizhu #online-side-column-doudizhu:not(.hidden) {
+    display: grid;
+    grid-column: 3;
+    grid-row: 1;
+    max-block-size: 100%;
+  }
 }
 
 /* Player name bar for 3 players */
@@ -158,8 +183,8 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 
 /* Move record panel */
 #doudizhu-move-record-panel {
-  width: 12.5rem;
-  min-width: 11.25rem;
+  width: 100%;
+  min-width: 0;
   max-width: 15rem;
 }
 
@@ -276,8 +301,7 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
   }
   
   #doudizhu-move-record-panel {
-    width: 10rem;
-    min-width: 8.75rem;
+    max-width: none;
   }
 }
 
@@ -324,9 +348,10 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 /* Game header status bar: turn indicator centred, play hint beside it */
 #view-doudizhu .status-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 1rem;
+  gap: 0.25rem 1rem;
   font-size: 1.3rem;
   font-weight: bold;
   width: 100%;
@@ -336,7 +361,7 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
   color: #ffd700;
   font-weight: bold;
   font-size: 0.95em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 

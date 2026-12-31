@@ -278,7 +278,7 @@ export function createOnlineGameBase(config) {
       const getPlayerName = (playerObj) => playerObj?.name ?? playerObj?.username ?? null;
       const player1Name = getPlayerName(room?.[seatLabels.PLAYER_1]);
       const player2Name = getPlayerName(room?.[seatLabels.PLAYER_2]);
-      self.renderPlayerNames(player1Name, player2Name, this.role);
+      self.renderPlayerNames(player1Name, player2Name, this.role, getPlayerName(room?.[seatLabels.PLAYER_3]));
       self.renderMoveRecord();
 
       // Validate move function from config (defaults to always true)
@@ -443,12 +443,12 @@ export function createOnlineGameBase(config) {
             this.stateWritten = true;
             // Include Dou Dizhu-specific state (hands, bottomCards, phase, etc.)
             // so the initial state write isn't empty for card games.
-            const initialState = /** @type {any} */ (this).getSerializableState 
-              ? /** @type {any} */ (this).getSerializableState() 
+            const initialState = /** @type {any} */ (this).getSerializableState
+              ? initialBoardFn()
               : { board: this.board, turn: this.turn };
             set(gameStateRef, {
-              board: initialState.board ?? this.board,
-              turn: initialState.turn ?? this.turn,
+              board: initialState.board ?? this.board ?? null,
+              turn: initialState.currentPlayer ?? initialState.turn ?? this.turn,
               lastMove: null,
               moveCount: 0,
               history: [],
@@ -467,6 +467,15 @@ export function createOnlineGameBase(config) {
 
     makeMove(from, to) {
       const protocol = controllerSyncProtocol;
+      // Per-game local-move guard (Chinese Chess repetition prevention):
+      // veto the LOCAL player's move before anything is mutated or written
+      // to Firebase; the game controller shows its own popup. Remote moves
+      // are applied through the sync protocol, not this method, so peers
+      // cannot desync because of this guard.
+      const localGuard = /** @type {any} */ (this).checkRepetitionPrevention;
+      if (typeof localGuard === 'function' && localGuard.call(this, from, to)) {
+        return false;
+      }
       // Validate board moves (Chess/Gomoku) before mutating local state so an
       // illegal move can never be written to Firebase. Dou Dizhu passes
       // non-cell arguments and validates internally in its own makeMove.

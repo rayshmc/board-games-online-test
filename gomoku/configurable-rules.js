@@ -151,12 +151,12 @@ export function isBoardFull(board, size = 15) {
 }
 
 // 基本落子（不含 Swap2 邏輯）
-export function makeMove(board, r, c, color, size = 15) {
+export function makeMove(board, r, c, color, size = 15, forbiddenMoves = getRuleFlag('gomoku', 'forbiddenMoves')) {
   if (!isInside(r, c, size)) return { success: false };
   if (board[r][c] !== null) return { success: false };
 
   // 檢查禁手（僅黑方；可由規則變體關閉，例如自由五子棋）
-  if (color === 'b' && getRuleFlag('gomoku', 'forbiddenMoves') && isForbiddenMove(board, r, c, color)) {
+  if (color === 'b' && forbiddenMoves && isForbiddenMove(board, r, c, color)) {
     return { success: false, forbidden: true };
   }
 

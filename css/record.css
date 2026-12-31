@@ -124,6 +124,11 @@
   line-height: 1.6;
   color: #eee;
 }
+.move-record-list,
+.move-record-list * {
+  user-select: text;
+  -webkit-user-select: text;
+}
 .move-record-list .mv-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

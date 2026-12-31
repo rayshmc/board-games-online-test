@@ -6,12 +6,13 @@
    - cqw for container-relative typography
    - rem for accessible UI controls
 */
-@import url('css/base.css');
-@import url('css/game.css');
-@import url('css/online.css');
-@import url('css/chat.css');
-@import url('css/mobile.css');
-@import url('css/record.css');
-@import url('css/gomoku.css');
-@import url('css/doudizhu.css');
-@import url('css/responsive-modern.css');
+/* Version the imports too: a new entry URL alone can reuse stale child CSS. */
+@import url('css/base.css?v=1.1.98');
+@import url('css/game.css?v=1.1.98');
+@import url('css/online.css?v=1.1.98');
+@import url('css/chat.css?v=1.1.98');
+@import url('css/mobile.css?v=1.1.98');
+@import url('css/record.css?v=1.1.98');
+@import url('css/gomoku.css?v=1.1.98');
+@import url('css/doudizhu.css?v=1.1.98');
+@import url('css/responsive-modern.css?v=1.1.98');

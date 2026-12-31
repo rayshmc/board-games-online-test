@@ -128,27 +128,20 @@ export class BoardRenderer extends BaseBoardRenderer {
   }
 
   drawLastMove(lastMove, isFlipped = false, board) {
-    // CODE GUARD: lastMove stores logical board coordinates (from getCellFromPoint
-    // which always returns logical coords). These must ALWAYS be rendered with
-    // isFlipped = false, because logical coordinates map directly to unflipped
-    // screen positions. Passing isFlipped=true would flip already-logical coords,
-    // putting the highlight at the wrong screen position. This happens when Red
-    // moves (turn becomes BLACK, board flips, isFlipped=true during render but
-    // lastMove coords are logical/unflipped).
-    const safeFlipped = false;
+    // Move coordinates are logical, just like pieces; apply the same screen rotation.
     // Origin square of the last move: blue highlight with dark outline
     this.highlightCell(
       lastMove.from,
       'rgba(41, 182, 246, 0.5)',
-      safeFlipped,
+      isFlipped,
       'rgba(13, 71, 161, 0.9)'
     );
     // Destination square: yellow highlight
-    this.highlightCell(lastMove.to, 'rgba(255, 235, 59, 0.5)', safeFlipped);
+    this.highlightCell(lastMove.to, 'rgba(255, 235, 59, 0.5)', isFlipped);
     // Add a glow effect on the moved piece at its new position (destination)
     const destPiece = board[lastMove.to.row][lastMove.to.col];
     if (destPiece) {
-      this.drawPieceGlow(lastMove.to, safeFlipped);
+      this.drawPieceGlow(lastMove.to, isFlipped);
     }
   }
 

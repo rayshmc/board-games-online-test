@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=1.1.98">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%232b3a2a'/%3E%3Ctext x='50' y='60' font-size='56' text-anchor='middle' fill='%23ffffff' font-family='sans-serif'%3E%26%3C/text%3E%3C/svg%3E" type="image/svg+xml">
 
   <!-- Import map for local dev (bare imports -> CDN) -->
@@ -168,7 +168,7 @@
           </div>
 
           <div id="move-record-panel" class="move-record-panel">
-            <div class="move-record-title">棋譜記錄 <button id="btn-copy-moves" class="btn-copy-moves hidden">複製棋譜</button></div>
+            <div class="move-record-title"><span>棋譜記錄</span> <button id="btn-copy-moves" class="btn-copy-moves hidden">複製棋譜</button> <button id="btn-copy-moves-download" class="btn-copy-moves hidden" aria-label="下載棋譜文字檔">下載</button></div>
             <div id="move-record-list" class="move-record-list"></div>
           </div>
 
@@ -218,7 +218,7 @@
           </div>
 
           <div id="gomoku-move-record-panel" class="move-record-panel">
-            <div class="move-record-title">棋譜記錄 <button id="btn-copy-gomoku-moves" class="btn-copy-moves hidden">複製棋譜</button></div>
+            <div class="move-record-title"><span>棋譜記錄</span> <button id="btn-copy-gomoku-moves" class="btn-copy-moves hidden">複製棋譜</button> <button id="btn-copy-gomoku-moves-download" class="btn-copy-moves hidden" aria-label="下載棋譜文字檔">下載</button></div>
             <div id="gomoku-move-record-list" class="move-record-list"></div>
           </div>
 
@@ -268,7 +268,7 @@
           </div>
 
           <div id="doudizhu-move-record-panel" class="move-record-panel hidden">
-            <div class="move-record-title">牌譜記錄 <button id="btn-copy-doudizhu-moves" class="btn-copy-moves hidden">複製牌譜</button></div>
+            <div class="move-record-title"><span>牌譜記錄</span> <button id="btn-copy-doudizhu-moves" class="btn-copy-moves hidden">複製牌譜</button> <button id="btn-copy-doudizhu-moves-download" class="btn-copy-moves hidden" aria-label="下載牌譜文字檔">下載</button></div>
             <div id="doudizhu-move-record-list" class="move-record-list"></div>
           </div>
 
@@ -405,28 +405,36 @@
         </div>
       </div>
     </div>
+    <!-- 重複走子限制彈窗 (repetition prevention) -->
+    <div id="repetition-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="repetition-title">
+      <div class="modal-content">
+        <h3 id="repetition-title">重複走子限制</h3>
+        <p id="repetition-message"></p>
+        <div class="request-actions">
+          <button id="btn-repetition-draw" class="btn-primary" style="flex: 1;">和棋</button>
+          <button id="btn-repetition-resign" class="btn-secondary" style="flex: 1;">認輸</button>
+          <button id="btn-repetition-ok" class="btn-secondary" style="flex: 1;">知道了</button>
+        </div>
+      </div>
+    </div>
 
     <!-- 人機對戰難度選擇彈窗 -->
     <div id="ai-difficulty-modal" class="modal hidden">
       <div class="modal-content">
         <h3>人機對戰</h3>
-        <p>請選擇 AI 難度（你執紅先手）</p>
+        <p id="ai-difficulty-desc">請選擇 AI 難度（你執紅先手）</p>
         <div class="difficulty-grid">
-          <button class="difficulty-btn" data-difficulty="beginner">
-            <strong>入門</strong>
-            <span>隨機變化，適合第一次接觸象棋的玩家</span>
-          </button>
           <button class="difficulty-btn" data-difficulty="easy">
             <strong>簡單</strong>
-            <span>隨機應戰，適合初學者</span>
+            <span>穩健應戰，適合初學者</span>
           </button>
           <button class="difficulty-btn" data-difficulty="medium">
-            <strong>普通</strong>
+            <strong>中級</strong>
             <span>會計算數步，攻守兼備</span>
           </button>
           <button class="difficulty-btn" data-difficulty="hard">
-            <strong>困難</strong>
-            <span>搜尋更深，思考較久</span>
+            <strong>高級</strong>
+            <span>搜尋更深，攻守凌厲</span>
           </button>
         </div>
         <button id="btn-ai-cancel" class="btn-secondary">取消</button>
@@ -434,7 +442,7 @@
     </div>
 
     <!-- 版本標籤 (底部左側固定) -->
-    <div style="position:fixed;bottom:10px;left:10px;font-size:11px;color:rgba(255,255,255,0.45);pointer-events:none;z-index:200;">BoardGamesOnline v1.1.76</div>
+    <div class="app-version" style="position:fixed;bottom:10px;left:10px;font-size:11px;color:rgba(255,255,255,0.45);pointer-events:none;z-index:200;">BoardGamesOnline v1.2.0</div>
 
     <!-- 管理後台入口（僅限管理員，右下角隱蔽位置） -->
     <button id="btn-admin-entry" class="btn-admin-entry" title="管理後台">⚙</button>

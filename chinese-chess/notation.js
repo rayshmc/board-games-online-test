@@ -74,13 +74,19 @@ export function moveToNotation(board, from, to) {
     dirWord = forward ? '進' : '退';
   }
 
-  // Trailing number: Xiangqi notation rules:
+  // Trailing number: standard Xiangqi (WXF) notation rules:
   // - Pure horizontal moves (dr === 0): start file + 平 + destination file
-  // - Vertical/straight moves (dr !== 0, dc === 0): start file + 進/退 + steps
-  // - Knight/elephant/advisor diagonal moves (dr !== 0, dc !== 0):
-  //   start file + 進/退 + steps (the number of steps moved)
+  // - Straight-line vertical movers (車/炮/兵/卒/帥/將): start file + 進/退 + steps
+  // - Diagonal movers (馬/相·象/仕·士): start file + 進/退 + DESTINATION FILE
+  //   (step count would be ambiguous — a horse's row delta is always 2, so
+  //   two different destination files would render identically, e.g. both
+  //   (0,7)->(2,6) and (0,7)->(2,8) as "馬8進2").
+  const type = piece[2];
+  const isDiagonalMover = type === 'n' || type === 'b' || type === 'a';
   const toFile = fileNum(to.col, side);
-  const tail = digit(side, dr !== 0 ? Math.abs(dr) : toFile);
+  const tail = (dr === 0 || isDiagonalMover)
+    ? digit(side, toFile)
+    : digit(side, Math.abs(dr));
 
   // Leading part: either "前馬" style (ambiguous file) or "炮二" style.
   const prefix = disambiguation(board, piece, from.row, from.col, side);
@@ -118,5 +124,28 @@ if (_hNotation !== '俥九平六') {
 const _vNotation = moveToNotation(_notationGuardBoard, { row: 9, col: 0 }, { row: 7, col: 0 });
 if (_vNotation !== '車1退2') {
   throw new Error(`Notation CODE GUARD failed: vertical move = "${_vNotation}", expected "車1退2"`);
+}
+// Diagonal movers (馬/相/仕) use the DESTINATION FILE as the tail — step
+// count is ambiguous (a horse's row delta is always 2). Two distinct horse
+// moves from the same square must never render identically.
+const _horseBoard = Array.from({ length: 10 }, () => new Array(9).fill(null));
+_horseBoard[9][1] = 'r_n';
+const _horseTo7 = moveToNotation(_horseBoard, { row: 9, col: 1 }, { row: 7, col: 2 });
+const _horseTo9 = moveToNotation(_horseBoard, { row: 9, col: 1 }, { row: 7, col: 0 });
+if (_horseTo7 !== '傌八進七') {
+  throw new Error(`Notation CODE GUARD failed: horse move = "${_horseTo7}", expected "傌八進七" (destination file)`);
+}
+if (_horseTo7 === _horseTo9) {
+  throw new Error(`Notation CODE GUARD failed: ambiguous horse notation "${_horseTo7}"`);
+}
+const _elephantBoard = Array.from({ length: 10 }, () => new Array(9).fill(null));
+_elephantBoard[9][2] = 'r_b';
+if (moveToNotation(_elephantBoard, { row: 9, col: 2 }, { row: 7, col: 4 }) !== '相七進五') {
+  throw new Error('Notation CODE GUARD failed: elephant move must use destination file (相七進五)');
+}
+const _advisorBoard = Array.from({ length: 10 }, () => new Array(9).fill(null));
+_advisorBoard[9][3] = 'r_a';
+if (moveToNotation(_advisorBoard, { row: 9, col: 3 }, { row: 8, col: 4 }) !== '仕六進五') {
+  throw new Error('Notation CODE GUARD failed: advisor move must use destination file (仕六進五)');
 }
 // #endregion

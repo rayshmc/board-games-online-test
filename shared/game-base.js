@@ -38,6 +38,7 @@ export class GameBase {
     this._onUndoClick = null;
     this._onFlipToggleClick = null;
     this._onCopyClick = null;
+    this._onDownloadClick = null;
 
     // Pending first-frame handle so teardown can cancel a stale init frame
     this._initFrame = null;
@@ -61,6 +62,10 @@ export class GameBase {
 
   getCopyMovesButtonId() {
     throw new Error('getCopyMovesButtonId() must be implemented by subclass');
+  }
+
+  getDownloadMovesButtonId() {
+    return `${this.getCopyMovesButtonId()}-download`;
   }
 
   getRestartButtonId() {
@@ -205,6 +210,7 @@ export class GameBase {
   renderMoveRecord() {
     const list = document.getElementById(this.getMoveRecordListId());
     const btnCopy = document.getElementById(this.getCopyMovesButtonId());
+    const btnDownload = document.getElementById(this.getDownloadMovesButtonId());
     if (!list || !btnCopy) return;
 
     const moves = Array.isArray(this.moves) ? this.moves : [];
@@ -213,6 +219,7 @@ export class GameBase {
     } else {
       btnCopy.classList.add('hidden');
     }
+    if (btnDownload) btnDownload.classList.toggle('hidden', moves.length === 0);
 
     let html = '';
     for (let i = 0; i < moves.length; i += 2) {
@@ -225,17 +232,48 @@ export class GameBase {
     list.scrollTop = list.scrollHeight;
   }
 
-  copyMoves() {
-    if (!this.moves || this.moves.length === 0) {
-      this.showToast('目前沒有棋譜可複製。');
+  getMoveRecordText() {
+    let text = '';
+    const moves = Array.isArray(this.moves) ? this.moves : [];
+    for (let i = 0; i < moves.length; i += 2) {
+      const moveNum = i / 2 + 1;
+      const move1 = moves[i] || '';
+      const move2 = moves[i + 1] ? ` ${moves[i + 1]}` : '';
+      text += `${moveNum}. ${move1}${move2}\n`;
+    }
+    return text;
+  }
+
+  downloadMoves() {
+    const text = this.getMoveRecordText();
+    if (!text) {
+      this.showToast('目前沒有棋譜可下載。');
       return;
     }
-    let text = '';
-    for (let i = 0; i < this.moves.length; i += 2) {
-      const moveNum = i / 2 + 1;
-      const move1 = this.moves[i] || '';
-      const move2 = this.moves[i + 1] ? ` ${this.moves[i + 1]}` : '';
-      text += `${moveNum}. ${move1}${move2}\n`;
+    const anchor = document.createElement('a');
+    let url;
+    try {
+      url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      anchor.href = url;
+      const timestamp = new Date().toISOString().replaceAll(':', '-');
+      anchor.download = `${this.getCanvasId()}-record-${timestamp}.txt`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      this.showToast('已送出棋譜下載，請查看瀏覽器下載項目。');
+    } catch {
+      this.showToast('瀏覽器無法下載，請手動選取棋譜文字另存。');
+    } finally {
+      anchor.remove();
+      // Let the browser consume the URL before releasing it; no controller state retained.
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+
+  copyMoves() {
+    const text = this.getMoveRecordText();
+    if (!text) {
+      this.showToast('目前沒有棋譜可複製。');
+      return;
     }
 
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -256,10 +294,10 @@ export class GameBase {
     document.body.appendChild(textarea);
     textarea.select();
     try {
-      document.execCommand('copy');
-      this.showToast('棋譜已複製到剪貼簿。');
+      const copied = document.execCommand('copy');
+      this.showToast(copied ? '棋譜已複製到剪貼簿。' : '複製失敗，可下載棋譜，或手動選取文字。');
     } catch {
-      this.showToast('複製失敗，請手動選取棋譜文字。');
+      this.showToast('複製失敗，可下載棋譜，或手動選取文字。');
     }
     document.body.removeChild(textarea);
   }
@@ -370,6 +408,7 @@ export class GameBase {
     const btnUndo = document.getElementById(this.getUndoButtonId());
     const btnFlipToggle = this.getFlipToggleButtonId() ? document.getElementById(this.getFlipToggleButtonId()) : null;
     const btnCopy = document.getElementById(this.getCopyMovesButtonId());
+    const btnDownload = document.getElementById(this.getDownloadMovesButtonId());
 
     if (btnRestart) {
       this._onRestartClick = () => this.restart();
@@ -389,6 +428,10 @@ export class GameBase {
     if (btnCopy) {
       this._onCopyClick = () => this.copyMoves();
       btnCopy.addEventListener('click', this._onCopyClick);
+    }
+    if (btnDownload) {
+      this._onDownloadClick = () => this.downloadMoves();
+      btnDownload.addEventListener('click', this._onDownloadClick);
     }
   }
 
@@ -417,16 +460,19 @@ export class GameBase {
     const btnUndo = document.getElementById(this.getUndoButtonId());
     const btnFlipToggle = this.getFlipToggleButtonId() ? document.getElementById(this.getFlipToggleButtonId()) : null;
     const btnCopy = document.getElementById(this.getCopyMovesButtonId());
+    const btnDownload = document.getElementById(this.getDownloadMovesButtonId());
 
     if (btnRestart && this._onRestartClick) btnRestart.removeEventListener('click', this._onRestartClick);
     if (btnUndo && this._onUndoClick) btnUndo.removeEventListener('click', this._onUndoClick);
     if (btnFlipToggle && this._onFlipToggleClick) btnFlipToggle.removeEventListener('click', this._onFlipToggleClick);
     if (btnCopy && this._onCopyClick) btnCopy.removeEventListener('click', this._onCopyClick);
+    if (btnDownload && this._onDownloadClick) btnDownload.removeEventListener('click', this._onDownloadClick);
 
     this._onRestartClick = null;
     this._onUndoClick = null;
     this._onFlipToggleClick = null;
     this._onCopyClick = null;
+    this._onDownloadClick = null;
     this._onCanvasClick = null;
     this._onCanvasMove = null;
     this._onResize = null;

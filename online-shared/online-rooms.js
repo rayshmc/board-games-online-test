@@ -44,6 +44,13 @@ export function createRoomsModule(config) {
   
   const displayNames = roles.map(role => roleShort ? roleShort(role) : role);
 
+  let seatDisconnect = null;
+  function cancelSeatDisconnect() {
+    if (!seatDisconnect) return;
+    seatDisconnect.cancel().catch(err => console.error('Cancel seat cleanup failed:', err));
+    seatDisconnect = null;
+  }
+
   // Keep a single room listener so we can unsubscribe when leaving/re-entering.
   function attachRoomListener(roomId) {
     const session = getSession();
@@ -112,8 +119,9 @@ export function createRoomsModule(config) {
     const matchLive = allSeated && room.status === 'playing';
 
     const iAmSeated = players.some(p => p && p.id === session.userId);
+    if (!iAmSeated) cancelSeatDisconnect();
     const canChooseSeat = iAmSeated || players.some(p => !p);
-    const isSpectating = !iAmSeated && !canChooseSeat;
+    const isSpectating = !iAmSeated && (!canChooseSeat || session.role === 'spectator');
     setSpectatorEntry(roomId, isSpectating);
     renderSpectatorNotice(iAmSeated, isSpectating, matchLive);
 
@@ -128,7 +136,7 @@ export function createRoomsModule(config) {
           break;
         }
       }
-      if (!iAmSeated && !canChooseSeat) myChatRole = 'spectator';
+      if (isSpectating) myChatRole = 'spectator';
       ensureRoomChat(roomId, myChatRole, session.username);
     }
 
@@ -193,7 +201,7 @@ export function createRoomsModule(config) {
       noticeEl.classList.remove('hidden');
       noticeEl.textContent = matchLive
         ? '您正在旁觀此局（未入座），無法操作。'
-        : '此桌座位已滿，您正在旁觀。';
+        : '您正在旁觀此桌。';
     }
   }
 
@@ -277,6 +285,16 @@ export function createRoomsModule(config) {
   }
 
   function setupRoomActionButtons() {
+    const slots = document.querySelectorAll('.room-players-info .player-slot');
+    const versus = document.querySelector('.room-players-info .room-vs');
+    if (versus) versus.hidden = roles.length === 3;
+    if (roles.length === 3 && slots.length === 2) {
+      const third = slots[1].cloneNode(true);
+      third.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+      slots[1].after(third);
+    } else if (roles.length === 2) {
+      slots[2]?.remove();
+    }
     const seatBtns = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.seat-btn'));
     const btnLeave = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-leave-room'));
     const btnLeaveSeat = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-leave-room-seat'));
@@ -301,14 +319,8 @@ export function createRoomsModule(config) {
 
   function resetRoomAfterGame(roomId) {
     if (!roomId) return;
-    // Clear the match started flag so a new match can be started
-    window.__onlineMatchStarted = null;
-    // Tear down the previous online game controller to release canvas listeners
-    const teardownHook = /** @type {any} */ (window)[config.teardownOnlineGameHook];
-    if (typeof teardownHook === 'function') {
-      try { teardownHook(); } catch (e) { /* ignore */ }
-    }
-    document.body.classList.remove(bodyClassOnline);
+    // The room listener tears down the game and routes every client, including
+    // the reset initiator, when it sees the transition back to waiting.
     const roomRef = ref(getDb(), `${paths.rooms}/${roomId}`);
     
     // Clear all player seats
@@ -388,11 +400,7 @@ export function createRoomsModule(config) {
         }
       }
 
-      const opponentPresent = otherSeatKeys.some(k => {
-        const s = room[k];
-        return s && s.id !== session.userId;
-      });
-      newRoom.status = opponentPresent ? 'playing' : 'waiting';
+      newRoom.status = otherSeatKeys.every(k => newRoom[k]?.id) ? 'playing' : 'waiting';
 
       return newRoom;
     }).then(result => {
@@ -422,7 +430,9 @@ export function createRoomsModule(config) {
 
         // Register onDisconnect handler to clean up seat on disconnect
         const seatRef = ref(getDb(), `${paths.rooms}/${session.roomId}/${seatKey}`);
-        onDisconnect(seatRef).remove().catch(err => {
+        cancelSeatDisconnect();
+        seatDisconnect = onDisconnect(seatRef);
+        seatDisconnect.remove().catch(err => {
           console.error('Failed to register onDisconnect for seat cleanup:', err);
           alert('入座成功，但斷線清理未註冊。請避免關閉標籤頁。');
         });
@@ -460,20 +470,19 @@ export function createRoomsModule(config) {
 
   function handleLeaveRoom(skipNavigation = false, becomeSpectator = false) {
     const session = getSession();
-    stopRoomHeartbeat();
-    document.body.classList.remove(bodyClassOnline);
-    if (session.roomUnsubscribe) {
-      session.roomUnsubscribe();
-      session.roomUnsubscribe = null;
-    }
-    window.__onlineMatchStarted = null;
-
     const roomId = session.roomId;
-    const userWasSeated = session.role !== null && session.role !== 'spectator' && session.role !== 'unseated';
 
     // If becoming a spectator, keep the user in the room but clear their seat.
     // Otherwise fully release the seat and spectator claims below.
     if (!becomeSpectator) {
+      cancelSeatDisconnect();
+      stopRoomHeartbeat();
+      document.body.classList.remove(bodyClassOnline);
+      if (session.roomUnsubscribe) {
+        session.roomUnsubscribe();
+        session.roomUnsubscribe = null;
+      }
+      window.__onlineMatchStarted = null;
       session.roomId = null;
       session.role = null;
 
@@ -498,6 +507,7 @@ export function createRoomsModule(config) {
           const seatKey = seatLabels[key];
           if (room[seatKey] && room[seatKey].id === session.userId) {
             updates[seatKey] = null;
+            updates.status = 'waiting';
           }
         });
 
@@ -542,18 +552,6 @@ export function createRoomsModule(config) {
           }
         }
 
-        // Check if all seats empty (account for seats being cleared in
-        // updates above, not just the stale snapshot).
-        const allEmpty = seatKeys.every(key => {
-          const seatKey = seatLabels[key];
-          if (updates[seatKey] === null) return true; // seat being cleared
-          const seat = room[seatKey];
-          return !seat || !seat.id;
-        });
-        if (allEmpty) {
-          updates.status = 'waiting';
-        }
-
         updates.lastInteraction = Date.now();
         return update(roomRef, updates);
       }).catch(err => console.error('Leave room failed:', err));
@@ -572,15 +570,12 @@ export function createRoomsModule(config) {
     session.spectatorJoinedAt = Date.now();
     window.__onlineMatchStarted = null;
     goToRoomView();
+    setupRoomActionButtons();
     attachRoomListener(roomId);
     startRoomHeartbeat(roomId);
 
     mountRoomSpectatorList(roomId);
     ensureRoomChat(roomId, 'unseated', session.username);
-
-    // Refresh action buttons so the "leave seat" button reflects the user's
-    // seated/spectator state when entering a room.
-    setupRoomActionButtons();
   }
 
   let roomHeartbeat = null;

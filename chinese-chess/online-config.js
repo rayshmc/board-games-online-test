@@ -67,7 +67,9 @@ export const ONLINE_CONFIG = {
     );
     const currentHash = hashBoard(controller.board, controller.turn);
     if (getRuleFlag('chess', 'threefoldRepetition') &&
-        isThreefoldRepetitionHistory(controller.positionHistory, currentHash)) {
+        isThreefoldRepetitionHistory(controller.positionHistory, currentHash) &&
+        !(typeof controller._shouldSkipThreefoldDraw === 'function' &&
+          controller._shouldSkipThreefoldDraw(currentHash))) {
       controller.isGameOver = true;
       controller.onTerminal({ winnerColor: null, winner: '和局', reason: 'repetition', checking: false });
       return;

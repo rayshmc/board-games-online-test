@@ -100,13 +100,13 @@ export function normalizeMoves(firebaseMoves) {
 // Normalizers Dou Dizhu card arrays bug).
 export function normalizeCardArray(firebaseArray) {
   if (!firebaseArray) return [];
-  if (Array.isArray(firebaseArray)) return firebaseArray;
+  if (Array.isArray(firebaseArray)) return firebaseArray.filter(Boolean);
   if (typeof firebaseArray === 'object') {
     return Object.keys(firebaseArray)
       .map(k => ({ k, idx: Number(k) }))
       .filter(e => !Number.isNaN(e.idx))
       .sort((a, b) => a.idx - b.idx)
-      .map(e => firebaseArray[e.k]);
+      .map(e => firebaseArray[e.k]).filter(Boolean);
   }
   return [];
 }
@@ -118,7 +118,8 @@ export function normalizeDouDizhuState(state) {
   if (!state) return state;
   const result = { ...state };
   if (state.hands) {
-    result.hands = state.hands.map(hand => normalizeCardArray(hand));
+    // RTDB omits empty hands. A missing seat must never shift another player's cards.
+    result.hands = [0, 1, 2].map(seat => normalizeCardArray(state.hands[seat]));
   }
   if (state.bottomCards) {
     result.bottomCards = normalizeCardArray(state.bottomCards);
