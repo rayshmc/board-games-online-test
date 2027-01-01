@@ -47,7 +47,9 @@ Stack: ${stack}` : '');
 }
 
 let adminPopup = null;
+let adminLoginGeneration = 0;
 function clearAdmin() {
+  adminLoginGeneration++;
   adminPopup = null;
   currentAdminEmail = null;
   setOwnerCredential(null);
@@ -1065,12 +1067,28 @@ window.addEventListener('message', async event => {
   if (!adminPopup || event.source !== adminPopup || event.origin !== new URL(ADMIN_SIGNIN_POPUP_URL).origin ||
       event.data?.type !== 'admin-credential') return;
   const credential = event.data.credential;
+  const loginGeneration = ++adminLoginGeneration;
+  const isCurrentLogin = () => adminLoginGeneration === loginGeneration && adminPopup === event.source;
+  let loginTimer;
   adminPopup.postMessage({type:'admin-received'}, event.origin);
   adminLoginError.textContent = '正在驗證管理員身分…';
   adminLoginError.classList.remove('hidden');
   try {
-    const {email: googleEmail, canEdit, error} = await verifyAdmin(credential);
-    if (adminPopup !== event.source) return;
+    // CODE GUARD: bound both server verification and whitelist lookup. Late
+    // results from timed-out/cancelled attempts must never reopen the dashboard.
+    const result = await Promise.race([
+      (async () => {
+        const identity = await verifyAdmin(credential);
+        if (!isCurrentLogin()) return null;
+        if (identity.error || !identity.email) return identity;
+        return { ...identity, approved: await isAdmin(identity.email) };
+      })(),
+      new Promise((_, reject) => {
+        loginTimer = setTimeout(() => reject(new Error('ADMIN_LOGIN_TIMEOUT')), 20000);
+      })
+    ]);
+    if (!isCurrentLogin() || !result) return;
+    const {email: googleEmail, canEdit, error, approved} = result;
     if (error) {
       adminLoginError.textContent = error === 'GAS_AUTH_REQUIRED'
         ? '伺服器尚未取得 Google 授權，請通知擁有者在 Apps Script 完成授權。'
@@ -1078,9 +1096,7 @@ window.addEventListener('message', async event => {
       return;
     }
     if (!googleEmail) throw new Error('Google verification failed');
-    const ok = await isAdmin(googleEmail);
-    if (adminPopup !== event.source) return;
-    if (!ok) {
+    if (!approved) {
       if (adminLoginError) {
         adminLoginError.textContent = '這個 Google 帳號不是管理員，請向系統擁有者申請加入。';
         adminLoginError.classList.remove('hidden');
@@ -1093,16 +1109,25 @@ window.addEventListener('message', async event => {
     if (adminLoginError) adminLoginError.classList.add('hidden');
     showAdminDashboard();
   } catch (err) {
-    console.error('Admin login check failed:', err);
+    if (!isCurrentLogin()) return;
+    adminPopup = null;
+    adminLoginGeneration++;
+    const timedOut = err?.message === 'ADMIN_LOGIN_TIMEOUT';
+    if (!timedOut) console.error('Admin login check failed:', err);
     if (adminLoginError) {
-      adminLoginError.textContent = '檢查管理員資格失敗，請稍後再試。';
+      adminLoginError.textContent = timedOut
+        ? '管理員驗證逾時，請檢查網路後重新登入。'
+        : '檢查管理員資格失敗，請檢查網路後重新登入。';
       adminLoginError.classList.remove('hidden');
     }
+  } finally {
+    clearTimeout(loginTimer);
   }
 });
 
 if (btnAdminLogin) {
   btnAdminLogin.addEventListener('click', () => {
+    adminLoginGeneration++;
     adminPopup = window.open(`${ADMIN_SIGNIN_POPUP_URL}#admin=${location.origin}`, '_blank', 'width=500,height=700');
     if (!adminPopup) {
       adminLoginError.textContent = '請允許彈出式視窗後再試。';
