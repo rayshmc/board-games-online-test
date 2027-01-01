@@ -247,6 +247,8 @@ export function createOnlineGameBase(config) {
       
       this.roomId = (room && (room.roomId || room.id)) || null;
       this.userId = uid;
+      this._requestRoom = room;
+      this._disposed = false;
 
       if (!this.roomId) {
         console.error('initOnlineGame: roomId missing, cannot sync online game.');
@@ -792,6 +794,9 @@ export function createOnlineGameBase(config) {
     }
 
     teardown() {
+      this._disposed = true;
+      this.closeRequestPrompt();
+      clearTimeout(this._requestCleanupTimer);
       if (this._pendingRenderFrame !== null && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(this._pendingRenderFrame);
       }
@@ -879,18 +884,40 @@ export function createOnlineGameBase(config) {
       }
     }
 
+    requestSeat(room = this._requestRoom) {
+      if (this._disposed || this.role === 'spectator' || seatLabels.PLAYER_3) return null;
+      return [seatLabels.PLAYER_1, seatLabels.PLAYER_2].find(seat =>
+        seat === this.role && room?.[seat]?.id === this.userId) || null;
+    }
+
+    canAnswerRequest(req, room = this._requestRoom) {
+      const seat = this.requestSeat(room);
+      const opponent = seat === seatLabels.PLAYER_1 ? seatLabels.PLAYER_2 : seatLabels.PLAYER_1;
+      return Boolean(seat && req?.status === 'pending' &&
+        ['undo', 'restart', 'draw'].includes(req.type) &&
+        req.fromId !== this.userId && room?.[opponent]?.id === req.fromId);
+    }
+
+    closeRequestPrompt() {
+      if (this._closeRequestPrompt) this._closeRequestPrompt();
+      this._closeRequestPrompt = null;
+    }
+
     initRequestWatcher() {
       const db = getDb();
-      const requestRef = ref(db, `${paths.rooms}/${this.roomId}/request`);
+      const requestRef = ref(db, `${paths.rooms}/${this.roomId}`);
       this._unsubscribers = this._unsubscribers || [];
 
       const unsubReq = onValue(requestRef, (snap) => {
-        if (!snap.exists()) {
+        if (this._disposed) return;
+        this._requestRoom = snap.val();
+        const req = this._requestRoom?.request;
+        if (!this.canAnswerRequest(req)) this.closeRequestPrompt();
+        if (!req) {
           this._requestShownFor = null;
           return;
         }
-        const req = snap.val();
-        if (!req || !req.type) return;
+        if (!this.requestSeat()) return;
 
         const isMine = req.fromId === this.userId;
 
@@ -906,10 +933,7 @@ export function createOnlineGameBase(config) {
           return;
         }
 
-        if (req.status !== 'pending') {
-          this.scheduleRequestCleanup(req.ts);
-          return;
-        }
+        if (!this.canAnswerRequest(req)) return;
         if (this._requestShownFor === req.ts) return;
         this._requestShownFor = req.ts;
         this.showRequestPrompt(req);
@@ -920,15 +944,14 @@ export function createOnlineGameBase(config) {
     }
 
     scheduleRequestCleanup(ts) {
-      if (this._cleanupScheduledFor === ts) return;
+      if (this._disposed || this._cleanupScheduledFor === ts) return;
+      clearTimeout(this._requestCleanupTimer);
       this._cleanupScheduledFor = ts;
-      setTimeout(() => {
+      this._requestCleanupTimer = setTimeout(() => {
+        if (this._disposed) return;
         const requestRef = ref(getDb(), `${paths.rooms}/${this.roomId}/request`);
-        get(requestRef).then(snap => {
-          const current = snap.val();
-          if (current && current.ts === ts) {
-            remove(requestRef).catch(() => {});
-          }
+        runTransaction(requestRef, current => {
+          if (current?.ts === ts && current.fromId === this.userId && current.status !== 'pending') return null;
         }).catch(() => {});
         this._requestShownFor = null;
         this._cleanupScheduledFor = null;
@@ -936,6 +959,8 @@ export function createOnlineGameBase(config) {
     }
 
     showRequestPrompt(req) {
+      if (!this.canAnswerRequest(req)) return;
+      this.closeRequestPrompt();
       const modal = document.getElementById('request-modal');
       const titleEl = document.getElementById('request-title');
       const msgEl = document.getElementById('request-message');
@@ -959,7 +984,12 @@ export function createOnlineGameBase(config) {
 
       modal.classList.remove('hidden');
 
-      const close = () => { modal.classList.add('hidden'); };
+      const close = () => {
+        modal.classList.add('hidden');
+        freshAccept.onclick = null;
+        freshDecline.onclick = null;
+      };
+      this._closeRequestPrompt = close;
 
       freshAccept.onclick = () => {
         close();
@@ -972,89 +1002,56 @@ export function createOnlineGameBase(config) {
     }
 
     setRequestStatus(req, status) {
-      const db = getDb();
-      return update(ref(db, `${paths.rooms}/${this.roomId}/request`), {
-        status,
-        respondedBy: this.userId,
-        respondedAt: Date.now()
-      }).catch(err => console.error('Update request status failed:', err));
+      if (!this.canAnswerRequest(req) || !['accepted', 'declined'].includes(status)) return Promise.resolve(false);
+      // CODE GUARD: validate current seats and request identity in the same
+      // transaction as the response/game change; a stale dialog cannot answer a new request.
+      const roomRef = ref(getDb(), `${paths.rooms}/${this.roomId}`);
+      return runTransaction(roomRef, room => {
+        const current = room?.request;
+        if (!this.canAnswerRequest(current, room) || current.ts !== req.ts ||
+            current.fromId !== req.fromId || current.type !== req.type) return;
+        let response = status;
+        if (status === 'accepted') {
+          const state = room.gameState;
+          if (!state || state.result || room.result) return;
+          if (req.type === 'undo') {
+            const history = normalizeHistory(state.history);
+            let restored = null;
+            while (history.length) {
+              restored = history.pop();
+              if (!current.fromColor || restored.turn === current.fromColor) break;
+            }
+            if (!restored) response = 'declined';
+            else room.gameState = {
+              board: restored.board, turn: restored.turn, lastMove: restored.lastMove || null,
+              moveCount: restored.moveCount || 0, history,
+              moves: normalizeMoves(state.moves).slice(0, restored.moveCount || 0)
+            };
+          } else if (req.type === 'restart') {
+            room.gameState = { board: initialBoardFn(), turn: initialTurn, lastMove: null, moveCount: 0, history: [], moves: [] };
+          } else if (req.type === 'draw') {
+            room.gameState = { ...state, result: 'draw' };
+          }
+        }
+        room.request = { ...current, status: response, respondedBy: this.userId, respondedAt: Date.now() };
+        return room;
+      }, { applyLocally: false }).then(result => result.committed).catch(err => {
+        console.error('Respond to request failed:', err);
+        showToast('回應請求失敗，請稍後再試。');
+        return false;
+      });
     }
 
     handleDeclineRequest(req) {
-      this.setRequestStatus(req, 'declined');
+      return this.setRequestStatus(req, 'declined');
     }
 
     handleAcceptRequest(req) {
-      const db = getDb();
-      const gameStateRef = ref(db, `${paths.rooms}/${this.roomId}/gameState`);
-
-      if (req.type === 'undo') {
-        const requesterColor = req.fromColor || (req.fromId === this.userId ? (this.role === seatLabels.PLAYER_1 ? 'r' : 'b') : null);
-
-        // Read-modify-write the game state atomically so a move made while the
-        // undo is being applied cannot be overwritten by a stale read.
-        runTransaction(gameStateRef, (state) => {
-          if (!state) return; // abort: no game state available
-          const history = normalizeHistory(state.history);
-          if (history.length === 0) return; // abort: nothing to undo
-
-          let restored = null;
-          const working = history.slice();
-          while (working.length > 0) {
-            const candidate = working.pop();
-            restored = candidate;
-            if (!requesterColor || candidate.turn === requesterColor) {
-              break;
-            }
-          }
-          if (!restored) return; // abort: no matching snapshot
-
-          return {
-            board: restored.board,
-            turn: restored.turn,
-            lastMove: restored.lastMove || null,
-            moveCount: restored.moveCount || 0,
-            history: working,
-            moves: normalizeMoves(state.moves).slice(0, restored.moveCount || 0)
-          };
-        }).then(result => {
-          if (!result.committed) {
-            this.setRequestStatus(req, 'declined');
-            showToast('目前沒有可悔棋的紀錄。');
-            return;
-          }
-          this.setRequestStatus(req, 'accepted');
-        }).catch(err => console.error('Undo apply failed:', err));
-
-      } else if (req.type === 'restart') {
-        const fresh = initialBoardFn();
-        set(gameStateRef, {
-          board: fresh,
-          turn: initialTurn,
-          lastMove: null,
-          moveCount: 0,
-          history: [],
-          moves: []
-        }).then(() => this.setRequestStatus(req, 'accepted'))
-          .catch(err => console.error('Restart apply failed:', err));
-
-      } else if (req.type === 'draw') {
-        get(gameStateRef).then(snap => {
-          const state = snap.exists() ? snap.val() : {};
-          set(gameStateRef, {
-            board: state.board || this.board,
-            turn: state.turn || this.turn,
-            lastMove: state.lastMove || null,
-            moveCount: state.moveCount || 0,
-            moves: normalizeMoves(state.moves),
-            result: 'draw'
-          }).then(() => this.setRequestStatus(req, 'accepted'))
-            .catch(err => console.error('Draw apply failed:', err));
-        }).catch(err => console.error('Read game state failed:', err));
-      }
+      return this.setRequestStatus(req, 'accepted');
     }
 
     sendRequest(type) {
+      if (!this.requestSeat() || this.isGameOver || !['undo', 'restart', 'draw'].includes(type)) return Promise.resolve(false);
       const db = getDb();
       const requestRef = ref(db, `${paths.rooms}/${this.roomId}/request`);
       const request = {
