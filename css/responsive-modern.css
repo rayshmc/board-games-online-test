@@ -253,6 +253,14 @@ body.online-gomoku .view-section {
 }
 
 .logo-area { cursor: pointer; user-select: none; }
+.logo-area button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 .logo-area h2 {
   font-size: var(--fs-lg);
   font-weight: 700;

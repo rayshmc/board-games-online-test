@@ -132,8 +132,12 @@ const btnAdminLogout = document.getElementById('btn-admin-logout');
 const adminLoginError = document.getElementById('admin-login-error');
 const btnAdminLogin = document.getElementById('btn-admin-login');
 const btnAdminCancel = document.getElementById('btn-admin-cancel');
+const aiDifficultyModal = document.getElementById('ai-difficulty-modal');
+let aiDifficultyPreviousFocus = /** @type {HTMLElement | null} */ (null);
 
 function hideAllViews() {
+  hideAiDifficultyModal(false);
+  window.__pendingDouDizhuPvE = false;
   [menuSection, modeMenuSection, gomokuModeMenuSection, doudizhuModeMenuSection, onlineLobbySection, chessSection, roomSection, gomokuSection, doudizhuSection, document.getElementById('view-admin-panel')].forEach(sec => {
     if (sec) sec.classList.add('hidden');
   });
@@ -1174,8 +1178,6 @@ if (btnAdminAdd) {
 }
 
 // ---- 人機對戰：難度選擇彈窗 ---------------------------------------------
-const aiDifficultyModal = document.getElementById('ai-difficulty-modal');
-
 function showAiDifficultyModal(pendingDouDizhuPvE = false) {
   // Always reset the pending-game flag for the current opening so a stale
   // Doudizhu choice can never leak into a later Chinese Chess PvE launch.
@@ -1207,11 +1209,50 @@ function showAiDifficultyModal(pendingDouDizhuPvE = false) {
     }
     return;
   }
+  if (aiDifficultyModal.classList.contains('hidden')) {
+    aiDifficultyPreviousFocus = document.activeElement instanceof window.HTMLElement ? document.activeElement : null;
+  }
   aiDifficultyModal.classList.remove('hidden');
+  document.addEventListener('keydown', onAiDifficultyKeydown);
+  document.addEventListener('focusin', containAiDifficultyFocus);
+  (getAiDifficultyButtons()[0] || aiDifficultyModal).focus();
 }
 
-function hideAiDifficultyModal() {
+function getAiDifficultyButtons() {
+  return Array.from(aiDifficultyModal?.querySelectorAll('button:not(:disabled)') || [])
+    .filter(button => button.getClientRects().length > 0)
+    .map(button => /** @type {HTMLButtonElement} */ (button));
+}
+
+function containAiDifficultyFocus(event) {
+  if (aiDifficultyModal && !aiDifficultyModal.classList.contains('hidden') &&
+      !aiDifficultyModal.contains(event.target)) {
+    (getAiDifficultyButtons()[0] || aiDifficultyModal).focus();
+  }
+}
+
+function onAiDifficultyKeydown(event) {
+  if (!aiDifficultyModal || aiDifficultyModal.classList.contains('hidden')) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    cancelAiDifficultyModal();
+  } else if (event.key === 'Tab') {
+    const buttons = getAiDifficultyButtons();
+    const index = buttons.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+    if (!buttons.length || index < 0 || (event.shiftKey ? index === 0 : index === buttons.length - 1)) {
+      event.preventDefault();
+      (buttons[event.shiftKey ? buttons.length - 1 : 0] || aiDifficultyModal).focus();
+    }
+  }
+}
+
+function hideAiDifficultyModal(restoreFocus = true) {
+  document.removeEventListener('keydown', onAiDifficultyKeydown);
+  document.removeEventListener('focusin', containAiDifficultyFocus);
   if (aiDifficultyModal) aiDifficultyModal.classList.add('hidden');
+  const previous = aiDifficultyPreviousFocus;
+  aiDifficultyPreviousFocus = null;
+  if (restoreFocus && previous?.isConnected && previous.getClientRects().length > 0) previous.focus();
 }
 
 function cancelAiDifficultyModal() {
