@@ -190,19 +190,20 @@ export async function kickUser(userId) {
       for (const seatKey of seatLabels) {
         const seat = room[seatKey];
         if (seat && seat.id === userId) {
-          updates[`rooms/${roomId}/${seatKey}`] = null;
+          updates[`${roomId}/${seatKey}`] = null;
           changed = true;
         }
       }
       // 旁觀者
       const spectators = room.spectators || {};
       if (spectators[userId]) {
-        updates[`rooms/${roomId}/spectators/${userId}`] = null;
+        updates[`${roomId}/spectators/${userId}`] = null;
         changed = true;
       }
     });
     if (changed) {
-      await update(ref(db, 'rooms'), updates).catch(() => {});
+      // CODE GUARD: these paths are relative to /rooms; never prefix rooms twice.
+      await update(ref(db, 'rooms'), updates);
     }
   }
 
