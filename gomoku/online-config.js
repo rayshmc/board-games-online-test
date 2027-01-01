@@ -98,6 +98,10 @@ export const ONLINE_CONFIG = {
   makeMoveAdapter: (from, to) => [to.row, to.col],
   // DOM IDs for online side panel (spectator list + chat)
   domIds: {
+    restart: 'btn-gomoku-restart',
+    undo: 'btn-gomoku-undo',
+    surrender: 'btn-surrender-gomoku',
+    draw: 'btn-draw-gomoku',
     sideColumn: 'online-side-column-gomoku',
     spectatorList: 'live-spectator-list-gomoku',
     spectatorCount: 'live-spectator-count-gomoku',

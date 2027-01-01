@@ -173,6 +173,12 @@ export function createOnlineGameBase(config) {
   const spectatorListId = domIds?.spectatorList || 'live-spectator-list';
   const spectatorCountId = domIds?.spectatorCount || 'live-spectator-count';
   const chatMountId = domIds?.chatMount || 'live-chat-mount';
+  const actionIds = {
+    restart: domIds?.restart || 'btn-restart',
+    undo: domIds?.undo || 'btn-undo',
+    surrender: domIds?.surrender || 'btn-surrender',
+    draw: domIds?.draw || 'btn-draw'
+  };
 
   // Color code per seat for turn validation
   const playerColorCodes = colorCodes || { PLAYER_1: 'r', PLAYER_2: 'b' };
@@ -817,10 +823,11 @@ export function createOnlineGameBase(config) {
         this._actionsAbort.abort();
         this._actionsAbort = null;
       }
-      ['btn-restart', 'btn-undo', 'btn-surrender', 'btn-draw'].forEach(id => {
+      Object.values(actionIds).forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.onclick = null;
+        if (el) { el.onclick = null; el.disabled = false; }
       });
+      [actionIds.surrender, actionIds.draw].forEach(id => document.getElementById(id)?.classList.add('hidden'));
 
       if (this._chatPanel) {
         this._chatPanel.destroy();
@@ -1015,11 +1022,13 @@ export function createOnlineGameBase(config) {
           const state = room.gameState;
           if (!state || state.result || room.result) return;
           if (req.type === 'undo') {
+            const requesterSeat = [seatLabels.PLAYER_1, seatLabels.PLAYER_2].find(seat => room[seat]?.id === current.fromId);
+            const requesterColor = playerColorCodes[requesterSeat];
             const history = normalizeHistory(state.history);
             let restored = null;
             while (history.length) {
               restored = history.pop();
-              if (!current.fromColor || restored.turn === current.fromColor) break;
+              if (!requesterColor || restored.turn === requesterColor) break;
             }
             if (!restored) response = 'declined';
             else room.gameState = {
@@ -1057,8 +1066,8 @@ export function createOnlineGameBase(config) {
       const request = {
         type,
         fromId: this.userId,
-        fromName: this.role === seatLabels.PLAYER_1 ? '紅方' : (this.role === seatLabels.PLAYER_2 ? '黑方' : '對手'),
-        fromColor: this.role === seatLabels.PLAYER_1 ? 'r' : (this.role === seatLabels.PLAYER_2 ? 'b' : null),
+        fromName: this._requestRoom?.[this.role]?.name || '對手',
+        fromColor: playerColorCodes[this.role],
         status: 'pending',
         ts: Date.now()
       };
@@ -1084,10 +1093,12 @@ export function createOnlineGameBase(config) {
     }
 
     initOnlineActions() {
-      const btnRestart = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-restart'));
-      const btnUndo = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-undo'));
-      const btnSurrender = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-surrender'));
-      const btnDraw = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-draw'));
+      // CODE GUARD: online handlers must replace this game's local controls.
+      const btnRestart = /** @type {HTMLButtonElement | null} */ (document.getElementById(actionIds.restart));
+      const btnUndo = /** @type {HTMLButtonElement | null} */ (document.getElementById(actionIds.undo));
+      const btnSurrender = /** @type {HTMLButtonElement | null} */ (document.getElementById(actionIds.surrender));
+      const btnDraw = /** @type {HTMLButtonElement | null} */ (document.getElementById(actionIds.draw));
+      [btnRestart, btnUndo, btnSurrender, btnDraw].forEach(el => { if (el) el.disabled = false; });
 
       // Detach the base controller's local handlers via their tracked
       // references instead of cloning nodes (cloneNode drops element identity,

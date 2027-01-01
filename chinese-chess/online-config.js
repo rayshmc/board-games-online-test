@@ -108,6 +108,10 @@ export const ONLINE_CONFIG = {
   makeMoveAdapter: (from, to) => [from, to],
   // DOM IDs for online side panel (spectator list + chat)
   domIds: {
+    restart: 'btn-restart',
+    undo: 'btn-undo',
+    surrender: 'btn-surrender',
+    draw: 'btn-draw',
     sideColumn: 'online-side-column',
     spectatorList: 'live-spectator-list',
     spectatorCount: 'live-spectator-count',
