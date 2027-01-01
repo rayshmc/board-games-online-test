@@ -14,6 +14,8 @@ export class SoundEffects {
     this._userInteracted = false;
     this._gestureHandler = null;
     this._audioEnabled = true;
+    this._timers = new Set();
+    this._generation = 0;
   }
 
   init() {
@@ -36,6 +38,7 @@ export class SoundEffects {
 
   // Handle user gesture to resume AudioContext (autoplay policy)
   _onUserGesture() {
+    this._removeGestureListeners();
     this._userInteracted = true;
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -49,6 +52,7 @@ export class SoundEffects {
 
   createTone(frequency, duration, type = 'sine', volume = 0.1) {
     const ctx = this.ctx;
+    if (!this._audioEnabled || !ctx || ctx.state === 'closed') return;
     const oscillator = ctx.createOscillator();
     const gainNode = ctx.createGain();
 
@@ -67,6 +71,7 @@ export class SoundEffects {
 
   createNoise(duration, volume = 0.05) {
     const ctx = this.ctx;
+    if (!this._audioEnabled || !ctx || ctx.state === 'closed') return;
     const bufferSize = ctx.sampleRate * duration;
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -85,6 +90,26 @@ export class SoundEffects {
   }
 
   // Sound effects
+  _schedule(callback, delay) {
+    const generation = this._generation;
+    const context = this.ctx;
+    const timer = setTimeout(() => {
+      this._timers.delete(timer);
+      // CODE GUARD: even an already queued callback cannot touch a later game.
+      if (generation !== this._generation || this.ctx !== context || !context || context.state === 'closed') return;
+      callback();
+    }, delay);
+    this._timers.add(timer);
+  }
+
+  _removeGestureListeners() {
+    if (!this._gestureHandler) return;
+    for (const type of ['click', 'touchstart', 'keydown']) {
+      document.removeEventListener(type, this._gestureHandler);
+    }
+    this._gestureHandler = null;
+  }
+
   // Enable/disable all sounds
   setEnabled(enabled) {
     this._audioEnabled = enabled;
@@ -95,7 +120,7 @@ export class SoundEffects {
     if (!this._audioEnabled) return;
     this.init();
     this.createTone(440, 0.08, 'sine', 0.08);
-    setTimeout(() => this.createTone(550, 0.08, 'sine', 0.06), 50);
+    this._schedule(() => this.createTone(550, 0.08, 'sine', 0.06), 50);
   }
 
   // Bid sound
@@ -121,13 +146,13 @@ export class SoundEffects {
       case 'rocket':
         // Rocket - triumphant ascending chord
         this.createTone(659, 0.1, 'sine', 0.15); // E5
-        setTimeout(() => this.createTone(880, 0.1, 'sine', 0.15), 80); // A5
-        setTimeout(() => this.createTone(1318, 0.2, 'sine', 0.15), 160); // E6
+        this._schedule(() => this.createTone(880, 0.1, 'sine', 0.15), 80); // A5
+        this._schedule(() => this.createTone(1318, 0.2, 'sine', 0.15), 160); // E6
         break;
       case 'bomb':
         // Bomb - explosive sound
         this.createNoise(0.3, 0.15);
-        setTimeout(() => this.createTone(150, 0.2, 'sawtooth', 0.1), 50);
+        this._schedule(() => this.createTone(150, 0.2, 'sawtooth', 0.1), 50);
         break;
       case 'straight':
       case 'double_straight':
@@ -136,15 +161,15 @@ export class SoundEffects {
       case 'triple_straight_with_pairs':
         // Sequence - ascending notes
         this.createTone(440, 0.08, 'sine', 0.1);
-        setTimeout(() => this.createTone(554, 0.08, 'sine', 0.1), 60);
-        setTimeout(() => this.createTone(659, 0.08, 'sine', 0.1), 120);
+        this._schedule(() => this.createTone(554, 0.08, 'sine', 0.1), 60);
+        this._schedule(() => this.createTone(659, 0.08, 'sine', 0.1), 120);
         break;
       case 'three_with_pair':
       case 'four_with_two_pairs':
       case 'four_with_two_singles':
         // Complex combination - chord
         this.createTone(440, 0.1, 'triangle', 0.1);
-        setTimeout(() => this.createTone(554, 0.1, 'triangle', 0.08), 50);
+        this._schedule(() => this.createTone(554, 0.1, 'triangle', 0.08), 50);
         break;
       default:
         // Single, pair, three - simple pop
@@ -166,7 +191,7 @@ export class SoundEffects {
     // Victory fanfare
     const notes = [523, 659, 784, 1047]; // C5, E5, G5, C6
     notes.forEach((freq, i) => {
-      setTimeout(() => this.createTone(freq, 0.3, 'sine', 0.15), i * 150);
+      this._schedule(() => this.createTone(freq, 0.3, 'sine', 0.15), i * 150);
     });
   }
 
@@ -177,7 +202,7 @@ export class SoundEffects {
     // Sad descending notes
     const notes = [392, 349, 329, 293]; // G4, F4, E4, D4
     notes.forEach((freq, i) => {
-      setTimeout(() => this.createTone(freq, 0.4, 'sine', 0.1), i * 200);
+      this._schedule(() => this.createTone(freq, 0.4, 'sine', 0.1), i * 200);
     });
   }
 
@@ -193,7 +218,7 @@ export class SoundEffects {
     if (!this._audioEnabled) return;
     this.init();
     this.createTone(200, 0.2, 'square', 0.1);
-    setTimeout(() => this.createTone(150, 0.2, 'square', 0.1), 100);
+    this._schedule(() => this.createTone(150, 0.2, 'square', 0.1), 100);
   }
 
   // Shuffle/start game
@@ -205,8 +230,12 @@ export class SoundEffects {
 
   // Cleanup
   cleanup() {
+    this._generation++;
+    this._timers.forEach(timer => clearTimeout(timer));
+    this._timers.clear();
+    this._removeGestureListeners();
     if (this.ctx) {
-      this.ctx.close();
+      if (this.ctx.state !== 'closed') this.ctx.close().catch(() => {});
       this.ctx = null;
     }
     this._userInteracted = false;
