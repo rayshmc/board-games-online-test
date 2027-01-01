@@ -1074,7 +1074,12 @@ window.addEventListener('message', async event => {
   const credential = event.data.credential;
   const loginGeneration = ++adminLoginGeneration;
   const isCurrentLogin = () => adminLoginGeneration === loginGeneration && adminPopup === event.source;
+  const loginDeadline = Date.now() + 20000;
+  const checkLoginDeadline = () => {
+    if (Date.now() >= loginDeadline) throw new Error('ADMIN_LOGIN_TIMEOUT');
+  };
   let loginTimer;
+  let resumeLoginCheck;
   adminPopup.postMessage({type:'admin-received'}, event.origin);
   adminLoginError.textContent = '正在驗證管理員身分…';
   adminLoginError.classList.remove('hidden');
@@ -1085,14 +1090,22 @@ window.addEventListener('message', async event => {
       (async () => {
         const identity = await verifyAdmin(credential);
         if (!isCurrentLogin()) return null;
+        checkLoginDeadline();
         if (identity.error || !identity.email) return identity;
         return { ...identity, approved: await isAdmin(identity.email) };
       })(),
       new Promise((_, reject) => {
         loginTimer = setTimeout(() => reject(new Error('ADMIN_LOGIN_TIMEOUT')), 20000);
+        // Background tabs can suspend timers. Recheck elapsed time on return.
+        resumeLoginCheck = () => {
+          if (Date.now() >= loginDeadline) reject(new Error('ADMIN_LOGIN_TIMEOUT'));
+        };
+        window.addEventListener('focus', resumeLoginCheck);
+        document.addEventListener('visibilitychange', resumeLoginCheck);
       })
     ]);
     if (!isCurrentLogin() || !result) return;
+    checkLoginDeadline();
     const {email: googleEmail, canEdit, error, approved} = result;
     if (error) {
       adminLoginError.textContent = error === 'GAS_AUTH_REQUIRED'
@@ -1127,6 +1140,8 @@ window.addEventListener('message', async event => {
     }
   } finally {
     clearTimeout(loginTimer);
+    window.removeEventListener('focus', resumeLoginCheck);
+    document.removeEventListener('visibilitychange', resumeLoginCheck);
   }
 });
 
