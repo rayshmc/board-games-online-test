@@ -100,19 +100,19 @@
 }
 
 #doudizhu-player-name-bar .landlord-side {
-  color: #ff5252;
-  background: rgba(255, 82, 82, 0.15);
-  border: 0.063rem solid #ff5252;
+  color: var(--turn-red);
+  background: rgba(243, 149, 149, 0.15);
+  border: 0.063rem solid var(--turn-red);
 }
 
 #doudizhu-player-name-bar .farmer-side {
-  color: #4db6ac;
-  background: rgba(77, 182, 172, 0.15);
-  border: 0.063rem solid #4db6ac;
+  color: var(--turn-black);
+  background: rgba(137, 202, 187, 0.15);
+  border: 0.063rem solid var(--turn-black);
 }
 
 #doudizhu-player-name-bar .vs {
-  color: #ffd700;
+  color: var(--accent-gold);
   font-weight: bold;
 }
 
@@ -139,63 +139,63 @@
 #btn-doudizhu-bid2,
 #btn-doudizhu-bid3,
 #btn-doudizhu-pass-bid {
-  background-color: #4a6348;
-  border: 0.063rem solid #3b5039;
+  background-color: var(--control-bg);
+  border: 0.063rem solid var(--bg-card);
 }
 
 #btn-doudizhu-bid1:hover:not(:disabled),
 #btn-doudizhu-bid2:hover:not(:disabled),
 #btn-doudizhu-bid3:hover:not(:disabled) {
-  background-color: #3b5039;
+  background-color: var(--bg-card);
 }
 
 #btn-doudizhu-pass-bid {
-  background-color: #546e7a;
-  border: 0.063rem solid #37474f;
+  background-color: var(--control-bg);
+  border: 0.063rem solid var(--control-hover);
 }
 
 #btn-doudizhu-pass-bid:hover:not(:disabled) {
-  background-color: #37474f;
+  background-color: var(--control-hover);
 }
 
 /* Play phase buttons */
 #btn-doudizhu-play {
-  background-color: #43a047;
-  border: 0.063rem solid #2e7d32;
+  background-color: var(--accent-green);
+  border: 0.063rem solid var(--accent-green);
 }
 
 #btn-doudizhu-play:hover:not(:disabled) {
-  background-color: #2e7d32;
+  background-color: var(--accent-green);
 }
 
 #btn-doudizhu-pass {
-  background-color: #c62828;
-  border: 0.063rem solid #b71c1c;
+  background-color: var(--danger);
+  border: 0.063rem solid var(--danger-hover);
 }
 
 #btn-doudizhu-pass:hover:not(:disabled) {
-  background-color: #b71c1c;
+  background-color: var(--danger-hover);
 }
 
 /* Online mode button styles */
 body.online-doudizhu #btn-doudizhu-restart {
-  background-color: #1565c0;
-  border: 0.063rem solid #0d47a1;
+  background-color: var(--info);
+  border: 0.063rem solid var(--info-hover);
 }
 
 body.online-doudizhu #btn-doudizhu-restart:hover:not(:disabled),
 body.online-doudizhu #btn-doudizhu-restart:active:not(:disabled) {
-  background-color: #0d47a1;
+  background-color: var(--info-hover);
 }
 
 body.online-doudizhu #btn-doudizhu-surrender {
-  background-color: #8e0000;
-  border: 0.063rem solid #5c0000;
+  background-color: var(--danger);
+  border: 0.063rem solid var(--danger);
 }
 
 body.online-doudizhu #btn-doudizhu-surrender:hover:not(:disabled),
 body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
-  background-color: #6b0000;
+  background-color: var(--danger-hover);
 }
 
 /* Move record panel */
@@ -253,7 +253,7 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 
 /* Fallback: add gap via padding on move number */
 .mv-no {
-  color: #ffd700;
+  color: var(--accent-gold);
   font-weight: bold;
   min-width: 2.5em;
   text-align: right;
@@ -261,13 +261,13 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 }
 
 .mv-red {
-  color: #ff8a80;
+  color: var(--turn-red);
   word-break: break-all;
   overflow-wrap: break-word;
 }
 
 .mv-black {
-  color: #80cbc4;
+  color: var(--turn-black);
   word-break: break-all;
   overflow-wrap: break-word;
 }
@@ -281,8 +281,8 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 
 /* Spectator banner */
 #doudizhu-spectator-banner {
-  background: rgba(255, 193, 7, 0.9);
-  color: #1a1a1a;
+  background: rgba(223, 195, 138, 0.9);
+  color: var(--bg-header);
   padding: 0.5rem 1rem;
   border-radius: 0.5rem;
   font-weight: bold;
@@ -343,15 +343,15 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 
 /* Turn indicator colors for Dou Dizhu */
 #doudizhu-turn-indicator.turn {
-  color: #f1d185;
+  color: var(--accent-gold);
 }
 
 #doudizhu-turn-indicator.turn.landlord-turn {
-  color: #ff5252;
+  color: var(--turn-red);
 }
 
 #doudizhu-turn-indicator.turn.farmer-turn {
-  color: #4db6ac;
+  color: var(--turn-black);
 }
 
 /* Card selection highlight in renderer is handled by canvas */
@@ -374,9 +374,9 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
   justify-content: flex-start;
   gap: 0.875rem 1.5rem;
   padding: 0.875rem 1.125rem;
-  border: 0.0625rem solid #48614f;
+  border: 0.0625rem solid var(--border-primary);
   border-radius: 0.875rem;
-  background: #1d3229;
+  background: var(--bg-panel);
   text-align: start;
 }
 
@@ -409,8 +409,8 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
   gap: 0.25rem 0.5rem;
   min-inline-size: 0;
   padding-inline-start: 1.5rem;
-  border-inline-start: 0.0625rem solid #48614f;
-  color: #e3ece5;
+  border-inline-start: 0.0625rem solid var(--border-primary);
+  color: var(--text-primary);
   font-size: 0.9375rem;
   font-weight: 400;
   line-height: 1.5;
@@ -430,8 +430,8 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 #doudizhu-hint-play .doudizhu-play-type {
   padding: 0.125rem 0.5rem;
   border-radius: 0.375rem;
-  background: #304b3d;
-  color: #deeddf;
+  background: var(--control-bg);
+  color: var(--text-primary);
   font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
@@ -439,7 +439,7 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
 
 #doudizhu-hint-play .doudizhu-play-description {
   flex-basis: 100%;
-  color: #b5c8ba;
+  color: var(--text-secondary);
   font-size: 0.8125rem;
 }
 
@@ -460,7 +460,7 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
     padding-inline-start: 0;
     padding-block-start: 0.625rem;
     border-inline-start: 0;
-    border-block-start: 0.0625rem solid #48614f;
+    border-block-start: 0.0625rem solid var(--border-primary);
   }
 }
 
