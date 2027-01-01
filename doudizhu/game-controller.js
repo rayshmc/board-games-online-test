@@ -96,8 +96,44 @@ export class DouDizhuGame extends GameBase {
     if (!move) return '';
     if (move.type === 'pass') return '不出';
     const typeName = STRINGS.cardTypeNames[move.type] || move.type;
+    const cards = normalizeCardArray(move.cards).map(card => `${card.suit || ''}${RANK_DISPLAY[card.rank] || card.rank}`).join(' ');
     const rankName = move.rank ? RANK_DISPLAY[move.rank] || move.rank : '';
-    return `${typeName}${rankName ? ' ' + rankName : ''}`;
+    return `${typeName} ${cards || rankName}`.trim();
+  }
+
+  renderMoveRecord() {
+    // CODE GUARD: playHistory is the single source for local, AI and online
+    // records. Three actors require one labelled action per row, not paired turns.
+    const plays = Array.isArray(this.playHistory) ? this.playHistory : [];
+    this.moves = plays.map(play => `${this.getPlayerName(play.playerIndex)}：${this.formatMove(play)}`);
+    const panel = document.getElementById('doudizhu-move-record-panel');
+    panel?.classList.toggle('hidden', plays.length === 0);
+    for (const id of [this.getCopyMovesButtonId(), this.getDownloadMovesButtonId()]) {
+      document.getElementById(id)?.classList.toggle('hidden', plays.length === 0);
+    }
+    const list = document.getElementById(this.getMoveRecordListId());
+    if (!list) return;
+    const fragment = document.createDocumentFragment();
+    plays.forEach((play, index) => {
+      const row = document.createElement('div');
+      row.className = 'mv-row';
+      for (const [className, text] of [
+        ['mv-no', `${index + 1}.`], ['mv-actor', this.getPlayerName(play.playerIndex)], ['mv-action', this.formatMove(play)]
+      ]) {
+        const cell = document.createElement('span');
+        cell.className = className;
+        cell.textContent = text;
+        row.append(cell);
+      }
+      fragment.append(row);
+    });
+    list.replaceChildren(fragment);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  getMoveRecordText() {
+    return (Array.isArray(this.playHistory) ? this.playHistory : []).map((play, index) =>
+      `${index + 1}. ${this.getPlayerName(play.playerIndex)}：${this.formatMove(play)}\n`).join('');
   }
   
   getMoveRecordRowHTML(moveNum, move1, move2) {
@@ -176,7 +212,6 @@ export class DouDizhuGame extends GameBase {
     this.history = [];
     if (!this.roomId) {
       this.moves = [];
-      this.renderMoveRecord();
     }
     
     // Reset state
@@ -188,6 +223,7 @@ export class DouDizhuGame extends GameBase {
     this.bidHistory = [];
     this.currentPlayer = 0; // Player 0 starts bidding
     this.playHistory = [];
+    this.renderMoveRecord();
     this.lastPlay = null;
     this.isGameOver = false;
     this.winner = null;
@@ -325,12 +361,6 @@ export class DouDizhuGame extends GameBase {
     }
 
     this.moveCount = (this.moveCount || 0) + 1;
-
-    // Update moves array for move record
-    const moveRecord = this.getLastMoveRecord();
-    if (moveRecord) {
-      this.moves.push(this.formatMove(moveRecord));
-    }
 
     // Check for pending result (game end)
     if (this._pendingResult && !this._resultRecorded) {
@@ -652,6 +682,7 @@ export class DouDizhuGame extends GameBase {
    * independent of any local UI selection state.
    */
   makePlay(playerIndex, cards, validation) {
+    if (!this.roomId) this.history.push(this.getSerializableState());
     // Remove the played cards from the hand by identity/value so remote and
     // AI plays work even when no local selection exists.
     const hand = this.hands[playerIndex];
@@ -963,7 +994,7 @@ export class DouDizhuGame extends GameBase {
   }
 
   /**
-   * Local action handlers: only the copy button is bound here. Restart/undo
+   * Local action handlers: export buttons are bound here. Restart/undo
    * are bound via onclick in main.js bindDouDizhuLocalButtons, so binding
    * them here as well would fire every action twice.
    */
@@ -972,6 +1003,11 @@ export class DouDizhuGame extends GameBase {
     if (btnCopy) {
       this._onCopyClick = () => this.copyMoves();
       btnCopy.addEventListener('click', this._onCopyClick);
+    }
+    const btnDownload = document.getElementById(this.getDownloadMovesButtonId());
+    if (btnDownload) {
+      this._onDownloadClick = () => this.downloadMoves();
+      btnDownload.addEventListener('click', this._onDownloadClick);
     }
   }
   
@@ -1143,6 +1179,11 @@ export class DouDizhuGame extends GameBase {
   }
 
   // Clean up audio context on teardown
+  teardown() {
+    this.playHistory = [];
+    super.teardown();
+  }
+
   cleanupAudio() {
     clearToast();
     sounds.cleanup();

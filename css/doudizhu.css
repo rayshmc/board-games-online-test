@@ -239,6 +239,11 @@ body.online-doudizhu #btn-doudizhu-surrender:active:not(:disabled) {
     grid-template-columns: subgrid;
     grid-column: 1 / -1;
   }
+
+  /* Keep action number, actor and complete card play together; scroll long records. */
+  #doudizhu-move-record-list .mv-row {
+    grid-template-columns: max-content max-content max-content;
+  }
   .mv-row > *:nth-child(1) { /* mv-no */
     grid-column: 1;
     padding-inline-end: 0.5rem;
