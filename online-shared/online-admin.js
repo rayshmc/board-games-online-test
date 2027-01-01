@@ -75,8 +75,26 @@ export async function isAdmin(email) {
   return snapshot.exists();
 }
 
+// Return an empty string for invalid input so UI and direct callers share a guard.
+export function normalizeAdminEmail(value) {
+  if (typeof value !== 'string') return '';
+  const email = value.trim().toLowerCase().normalize('NFC');
+  if (email.length > 254) return '';
+  const parts = email.split('@');
+  if (parts.length !== 2) return '';
+  const [local, domain] = parts;
+  if (!local || local.length > 64 || !/^[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+$/.test(local) ||
+      local.startsWith('.') || local.endsWith('.') || local.includes('..')) return '';
+  const labels = domain.split('.');
+  if (labels.length < 2 || labels.some(label => label.length > 63 ||
+      !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))) return '';
+  return email;
+}
+
 // 新增管理員。
 export async function addAdmin(email, name, addedBy) {
+  email = normalizeAdminEmail(email);
+  if (!email) throw new Error('請輸入有效的電子郵件地址。');
   const db = getDb();
   const key = encodeAdminKey(email);
   await set(ref(db, `admins/${key}`), {

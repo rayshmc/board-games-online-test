@@ -9,6 +9,7 @@ import {
   listAdmins,
   isAdmin,
   addAdmin,
+  normalizeAdminEmail,
   removeAdmin,
   listAllRooms,
   deleteRoom,
@@ -1141,10 +1142,11 @@ const adminNewEmail = /** @type {HTMLInputElement | null} */ (document.getElemen
 const adminAddMsg = /** @type {HTMLElement | null} */ (document.getElementById('admin-add-msg'));
 if (btnAdminAdd) {
   btnAdminAdd.addEventListener('click', async () => {
-    const email = (adminNewEmail ? adminNewEmail.value : '').trim();
+    const enteredEmail = (adminNewEmail ? adminNewEmail.value : '').trim();
+    const email = normalizeAdminEmail(enteredEmail);
     if (!email) {
       if (adminAddMsg) {
-        adminAddMsg.textContent = '請輸入信箱。';
+        adminAddMsg.textContent = enteredEmail ? '請輸入有效的電子郵件地址。' : '請輸入信箱。';
         adminAddMsg.classList.remove('hidden');
         adminAddMsg.style.color = '#ff8a80';
       }
