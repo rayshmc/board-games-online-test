@@ -648,51 +648,33 @@ body:not(.online-chess):not(.online-gomoku):not(.online-doudizhu) #view-doudizhu
 }
 .move-record-list .mv-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: max-content repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto;
   gap: var(--space-sm);
   padding-block: 0.25rem;
   min-inline-size: 0;
 }
 
-/* Column 1: Move number + Player 1 — use subgrid for internal spacing */
-.move-record-list .mv-row > *:nth-child(1),
-.move-record-list .mv-row > *:nth-child(2) {
-  grid-column: 1;
+/* CODE GUARD: keep number, first move and reply on one row at every
+   breakpoint; color-based placement breaks the Chess/Gomoku color order.
+   Use an independent grid: the scrollable list is not a grid parent. */
+.move-record-list .mv-row > * {
+  grid-row: 1;
   min-inline-size: 0;
+  white-space: nowrap;
+  margin: 0;
+  padding: 0;
 }
+.move-record-list .mv-row > *:nth-child(1) { grid-column: 1; }
+.move-record-list .mv-row > *:nth-child(2) { grid-column: 2; }
+.move-record-list .mv-row > *:nth-child(3) { grid-column: 3; }
 
-/* Column 2: Player 2 */
-.move-record-list .mv-row > *:nth-child(3) {
-  grid-column: 2;
-  min-inline-size: 0;
-}
-
-/* Subgrid layout inside column 1: auto (move number) + 1fr (move text) */
-@supports (grid-template-columns: subgrid) {
-  .move-record-list .mv-row {
-    grid-template-columns: subgrid;
-    grid-column: 1 / -1;
-  }
-  .move-record-list .mv-row > *:nth-child(1) { /* mv-no */
-    grid-column: 1;
-    padding-inline-end: var(--space-xs);
-  }
-  .move-record-list .mv-row > *:nth-child(2) { /* Player 1 move */
-    grid-column: 2;
-  }
-  .move-record-list .mv-row > *:nth-child(3) { /* Player 2 move */
-    grid-column: 3;
-  }
-}
-
-/* Fallback without subgrid: add gap via padding on move number */
 .move-record-list .mv-no {
   color: var(--text-muted);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-inline-end: var(--space-xs);
 }
 .move-record-list .mv-red {
   color: var(--turn-red);
@@ -1255,28 +1237,6 @@ body:not(.online-chess):not(.online-gomoku) #btn-draw-gomoku {
     gap: var(--space-xs);
   }
   .player-name-bar .pname { padding: var(--space-xs) var(--space-xs); }
-  .move-record-list .mv-row {
-    grid-template-columns: auto 1fr 1fr;
-    grid-template-rows: auto;
-    gap: 0.125rem 0.5rem;
-  }
-  .move-record-list .mv-no {
-    grid-row: 1;
-    grid-column: 1;
-    font-weight: 700;
-    color: var(--text-muted);
-  }
-  .move-record-list .mv-black,
-  .move-record-list .mv-red {
-    grid-row: 1;
-    grid-column: 2;
-    padding-inline-start: 0.5em;
-  }
-  .move-record-list .mv-white {
-    grid-row: 1;
-    grid-column: 3;
-    padding-inline-start: 2.5em;
-  }
   .app-header { height: calc(2.5rem + var(--safe-top)); padding: var(--space-xs) var(--space-sm); }
   .logo-area h2 { font-size: var(--fs-base); }
   .btn-secondary { min-block-size: 2.5rem; font-size: var(--fs-sm); }
@@ -1386,19 +1346,9 @@ body:not(.online-chess):not(.online-gomoku) #btn-draw-gomoku {
   .move-record-list {
     font-size: clamp(var(--fs-sm), 2.5cqw, var(--fs-lg));
   }
-  .move-record-list .mv-row { grid-template-columns: 2em 1fr 1fr; }
-  .move-record-list .mv-no,
-  .move-record-list .mv-red,
-  .move-record-list .mv-black,
-  .move-record-list .mv-white { min-inline-size: 0; }
 }
 @container move-record (max-width: 18.6875rem) {
   .move-record-list { font-size: var(--fs-sm); }
-  .move-record-list .mv-row { grid-template-columns: auto 1fr 1fr; grid-template-rows: auto; }
-  .move-record-list .mv-no { grid-row: 1; grid-column: 1; }
-  .move-record-list .mv-black,
-  .move-record-list .mv-red { grid-row: 1; grid-column: 2; }
-  .move-record-list .mv-white { grid-row: 1; grid-column: 3; }
 }
 @container chat (min-width: 13.75rem) {
   .chat-messages { font-size: clamp(var(--fs-sm), 2.5cqw, var(--fs-base)); }

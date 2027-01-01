@@ -131,44 +131,26 @@
 }
 .move-record-list .mv-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: max-content repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto;
   gap: 0.375rem;
   min-inline-size: 0;
 }
 
-/* Column 1: Move number + Player 1 */
-.move-record-list .mv-row > *:nth-child(1),
-.move-record-list .mv-row > *:nth-child(2) {
-  grid-column: 1;
+/* CODE GUARD: place by position, not color (black is first in Gomoku).
+   Each numbered turn stays on one row, including narrow mobile panels. */
+.move-record-list .mv-row > * {
+  grid-row: 1;
   min-inline-size: 0;
+  white-space: nowrap;
+  margin: 0;
+  padding: 0;
 }
+.move-record-list .mv-row > *:nth-child(1) { grid-column: 1; }
+.move-record-list .mv-row > *:nth-child(2) { grid-column: 2; }
+.move-record-list .mv-row > *:nth-child(3) { grid-column: 3; }
 
-/* Column 2: Player 2 */
-.move-record-list .mv-row > *:nth-child(3) {
-  grid-column: 2;
-  min-inline-size: 0;
-}
-
-/* Subgrid layout inside column 1 */
-@supports (grid-template-columns: subgrid) {
-  .move-record-list .mv-row {
-    grid-template-columns: subgrid;
-    grid-column: 1 / -1;
-  }
-  .move-record-list .mv-row > *:nth-child(1) { /* mv-no */
-    grid-column: 1;
-    padding-inline-end: 0.5rem;
-  }
-  .move-record-list .mv-row > *:nth-child(2) { /* Player 1 move */
-    grid-column: 2;
-  }
-  .move-record-list .mv-row > *:nth-child(3) { /* Player 2 move */
-    grid-column: 3;
-  }
-}
-
-/* Fallback: add gap via padding on move number */
-.move-record-list .mv-no { color: var(--text-muted); padding-inline-end: 0.5rem; }
+.move-record-list .mv-no { color: var(--text-muted); }
 .move-record-list .mv-red { color: var(--turn-red); }
 .move-record-list .mv-black { color: var(--turn-black); }
 .move-record-list .mv-white { color: var(--turn-white); }
@@ -228,44 +210,6 @@
     order: 0;
     width: 100%;
   }
-}
-
-/* Very narrow screens: stack move record vertically.
-   Row 1: Move number + Player 1 move
-   Row 2: Player 2 move (full width) */
-@media (max-width: 30rem) {
-  .move-record-list .mv-row {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    grid-template-rows: auto auto;
-    gap: 0.125rem 0.25rem;
-  }
-  /* Player 1 column: Move number + Player 1 move on row 1 */
-  .move-record-list .mv-no {
-    font-weight: bold;
-    color: var(--text-muted);
-    grid-row: 1;
-    grid-column: 1;
-    min-inline-size: 0;
-  }
-  .move-record-list .mv-red,
-  .move-record-list .mv-black {
-    grid-row: 1;
-    grid-column: 2;
-    padding-left: 0.5em;
-    min-inline-size: 0;
-  }
-  /* Player 2 move on row 2, spanning both columns */
-  .move-record-list .mv-white,
-  .move-record-list .mv-red + .mv-black {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    padding-left: 2.5em;
-    margin-top: 0.125rem;
-    min-inline-size: 0;
-  }
-  .move-record-list .mv-white { color: var(--turn-white); }
-  .move-record-list .mv-red + .mv-black { color: var(--turn-black); }
 }
 
 /* Mobile (<=45rem): Stack panels vertically under board. Order: Chat first, then Record. */
