@@ -783,8 +783,8 @@ body:not(.online-chess):not(.online-gomoku):not(.online-doudizhu) #view-doudizhu
   align-items: center;
   gap: var(--space-xs);
   padding: var(--space-xs) var(--space-sm);
-  border-radius:  pill;
-  background: rgba(0, 0, 0, 0.3);
+  border-radius: 999rem;
+  background: rgba(191, 203, 194, 0.06);
 }
 .turn.red { color: var(--turn-red); }
 .turn.black { color: var(--turn-black); }
