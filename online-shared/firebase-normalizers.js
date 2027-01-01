@@ -68,7 +68,9 @@ export function normalizeHistory(firebaseHistory, boardSize = 15, normalizeBoard
     firebaseHistory.forEach(v => { if (v) list.push(v); });
   }
   return list
-    .filter(s => s && s.board)
+    // CODE GUARD: RTDB omits an entirely empty board (Gomoku's first snapshot).
+    // Keep that initial turn so an approved undo can return to the empty board.
+    .filter(s => s && (s.board || (s.moveCount === 0 && typeof s.turn === 'string')))
     .map(s => ({
       board: normalizeBoardFn(s.board),
       turn: s.turn,
