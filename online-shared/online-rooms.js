@@ -9,6 +9,7 @@ import { getDb, getSession, getConfig, ROOM_STALE_MS } from './online-context.js
 import { createChatWidgets } from './chat.js';
 import { createNavigationModule } from './online-navigation.js';
 import { subscribeConnectionState } from './online-connection.js';
+import { getRoomDisplayName } from './online-paths.js';
 import { checkMode, onlineMode } from '../shared/game-availability.js';
 
 export function createRoomsModule(config) {
@@ -43,7 +44,8 @@ export function createRoomsModule(config) {
     return label.replace(/Player$/i, '').toLowerCase();
   });
   
-  const displayNames = roles.map(role => roleShort ? roleShort(role) : role);
+  const displayNames = roles.map((role, i) =>
+    config.seatNames?.[i] || `${roleShort ? roleShort(role) : role}方`);
 
   let seatDisconnect = null;
   function cancelSeatDisconnect() {
@@ -80,8 +82,7 @@ export function createRoomsModule(config) {
 
     // Update title
     if (titleEl) {
-      const rawName = room.roomName;
-      titleEl.textContent = (rawName && rawName !== 'undefined') ? rawName : '對局桌';
+      titleEl.textContent = getRoomDisplayName(room, roomId, config.roomDisplayPrefix);
     }
 
     // Dynamically update player slots based on seatLabels
@@ -101,7 +102,7 @@ export function createRoomsModule(config) {
       const nameEl = slot.querySelector('p');
       const statusEl = slot.querySelector('.opponent-status');
 
-      if (h4) h4.textContent = displayNames[index] + '方';
+      if (h4) h4.textContent = displayNames[index];
       if (nameEl) nameEl.textContent = player ? player.name : '等待加入';
       if (statusEl) {
         statusEl.textContent = player ? '已入座' : '空位';
@@ -110,8 +111,10 @@ export function createRoomsModule(config) {
 
       // Disable button if seat taken by someone else
       if (btn) {
-        btn.disabled = !!(player && player.id !== session.userId);
-        btn.textContent = '選擇' + displayNames[index] + '方';
+        btn.disabled = !!(player && (config.seatNames || player.id !== session.userId));
+        btn.textContent = config.seatNames
+          ? (player ? (player.id === session.userId ? '你已入座' : '已有人入座') : '入座')
+          : '選擇' + displayNames[index];
       }
     });
 
@@ -147,7 +150,9 @@ export function createRoomsModule(config) {
           ? '所有座位已就座，開始對局！'
           : (matchLive ? '對局進行中，您正在旁觀此局。' : '座位已滿，您正在旁觀此桌。');
       } else {
-        tipEl.textContent = iAmSeated ? '您已入座，等待其他玩家加入...' : '請選擇您的陣營以開始對局...';
+        tipEl.textContent = config.seatNames
+          ? (iAmSeated ? '你已入座，等候其他玩家。三人到齊後開始叫分。' : '請選擇空位入座，三人到齊後叫分決定地主。')
+          : (iAmSeated ? '您已入座，等待其他玩家加入...' : '請選擇您的陣營以開始對局...');
       }
     }
 
@@ -286,9 +291,13 @@ export function createRoomsModule(config) {
   }
 
   function setupRoomActionButtons() {
+    document.querySelector('.room-players-info')?.classList.toggle('three-player', roles.length === 3);
     const slots = document.querySelectorAll('.room-players-info .player-slot');
     const versus = document.querySelector('.room-players-info .room-vs');
-    if (versus) versus.hidden = roles.length === 3;
+    if (versus) {
+      versus.hidden = roles.length === 3;
+      versus.classList.toggle('hidden', roles.length === 3);
+    }
     if (roles.length === 3 && slots.length === 2) {
       const third = slots[1].cloneNode(true);
       third.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));

@@ -43,9 +43,11 @@ export function verifyAdmin(credential) {
 
 let settings;
 let pending;
+let settingsCheckedAt = 0;
 
 function applySettings(value) {
   settings = value;
+  settingsCheckedAt = value ? Date.now() : 0;
   for (const card of document.querySelectorAll('.game-card[data-game], .mode-card[data-mode]')) {
     const id = card.getAttribute('data-game') || card.getAttribute('data-mode');
     // Browsing modes is safe while the first settings request is pending.
@@ -63,9 +65,10 @@ function applySettings(value) {
 }
 
 // Share concurrent reads. A save supersedes any older in-flight read.
-function syncSettings(disabled = undefined) {
+function syncSettings(disabled = undefined, maxAge = 0) {
   if (!runner() && !onPages) return Promise.resolve({disabled: [], canEdit: false});
   if (pending && !disabled) return pending;
+  if (!disabled && settings && Date.now() - settingsCheckedAt < maxAge) return Promise.resolve(settings);
   const readOrSave = !runner() ? pagesRequest(disabled ? {action:'save', disabled, credential:ownerCredential} : undefined) : new Promise((resolve, reject) => {
     const api = runner().withSuccessHandler(resolve).withFailureHandler(reject);
     if (disabled) api.saveGameAvailability(disabled, ownerCredential);
@@ -149,7 +152,7 @@ export function allowed(id) {
 
 export async function checkMode(id) {
   try {
-    const value = await syncSettings();
+    const value = await syncSettings(undefined, 10000);
     if (isAvailable(id, value.disabled)) return true;
     alert('此遊戲模式目前暫停開放，請稍後再試。');
   } catch { alert('無法確認遊戲開放狀態，請稍後再試。'); }

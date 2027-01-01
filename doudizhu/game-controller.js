@@ -537,8 +537,7 @@ export class DouDizhuGame extends GameBase {
       this.selectedIndices.add(index);
     }
     
-    this.updateRendererState();
-    this.render();
+    this.renderer.setSelection(this.selectedIndices);
   }
   
   /**

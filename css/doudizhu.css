@@ -1,5 +1,22 @@
 /* #region Dou Dizhu Styles */
 
+.room-players-info.three-player {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.room-players-info.three-player .player-slot {
+  min-inline-size: 0;
+}
+
+.room-players-info.three-player .opponent-status {
+  min-inline-size: 0;
+}
+
+.room-players-info.three-player .seat-btn {
+  min-block-size: 2.75rem;
+  padding-inline: 0.4rem;
+}
+
 /* Use the available width for cards; the shared chess aspect ratio is too narrow. */
 #view-doudizhu .game-wrapper {
   max-inline-size: 100rem;
