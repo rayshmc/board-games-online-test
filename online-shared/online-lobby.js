@@ -53,6 +53,21 @@ export async function createLobbyModule(config, { getSessionKey, getToastFn } = 
   const sessionTipText = document.getElementById('session-tip-text');
   const usernameDisplay = document.getElementById('current-username-display');
   const onUsernameInput = () => errorMsg.classList.add('hidden');
+  const onIdentityLost = () => {
+    if (!isCurrent()) return;
+    handleLeaveRoom(true);
+    const teardown = window[config.teardownOnlineGameHook];
+    if (typeof teardown === 'function') teardown();
+    localStorage.removeItem(getSessionKey ? getSessionKey() : 'session');
+    goToOnlineLobby();
+    sessionModal.classList.add('hidden');
+    input.value = '';
+    errorMsg.textContent = '重新連線後暱稱已被使用，請選擇新的暱稱。';
+    errorMsg.classList.remove('hidden');
+    usernameModal.classList.remove('hidden');
+    input.focus();
+  };
+  window.addEventListener('online-identity-lost', onIdentityLost);
 
   const warnRestoredNameUnavailable = (name) => {
     session.username = '';
@@ -206,6 +221,7 @@ export async function createLobbyModule(config, { getSessionKey, getToastFn } = 
     resetLobbyListeners();
     destroyRooms();
     document.removeEventListener('visibilitychange', _onVisibilityChange);
+    window.removeEventListener('online-identity-lost', onIdentityLost);
     if (session !== getSession()) return;
     usernameModal.classList.add('hidden');
     sessionModal.classList.add('hidden');

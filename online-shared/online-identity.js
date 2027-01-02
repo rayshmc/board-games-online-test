@@ -160,6 +160,13 @@ export async function releaseUsername(name) {
 }
 
 let presenceHeartbeat = null;
+let presenceGeneration = 0;
+let presenceDisconnects = [];
+
+function cancelPresenceDisconnects() {
+  for (const handle of presenceDisconnects) handle.cancel().catch(() => {});
+  presenceDisconnects = [];
+}
 
 // Process pending username-release cleanup queue entries left behind when a
 // previous session failed to release a username (network error, etc.). This
@@ -192,14 +199,22 @@ async function processReleaseQueue() {
 function registerPresenceDisconnectHandlers() {
   const config = getConfig();
   const session = getSession();
-  onDisconnect(ref(getDb(), `${config.paths.onlineUsers}/${session.userId}`)).remove();
+  cancelPresenceDisconnects();
+  const userDisconnect = onDisconnect(ref(getDb(), config.paths.onlineUsers + '/' + session.userId));
+  presenceDisconnects.push(userDisconnect);
+  userDisconnect.remove();
   if (session.username) {
-    onDisconnect(ref(getDb(), `${config.paths.takenNames}/${encodeName(session.username)}`)).remove();
+    const nameDisconnect = onDisconnect(ref(getDb(), config.paths.takenNames + '/' + encodeName(session.username)));
+    presenceDisconnects.push(nameDisconnect);
+    nameDisconnect.remove();
   }
 }
 
 export function registerOnlinePresence() {
   const session = getSession();
+  const generation = ++presenceGeneration;
+  const name = session.username;
+  let reclaiming = false;
   updatePresenceStatus();
   registerPresenceDisconnectHandlers();
 
@@ -221,8 +236,18 @@ export function registerOnlinePresence() {
     db: getDb(),
     ref,
     onValue,
-    onConnected: () => {
-      console.log('Firebase connected - re-registering presence');
+    onConnected: async () => {
+      if (reclaiming || generation !== presenceGeneration || session !== getSession() || session.username !== name) return;
+      reclaiming = true;
+      const owned = await claimUsername(name);
+      reclaiming = false;
+      if (generation !== presenceGeneration || session !== getSession() || session.username !== name) return;
+      if (!owned) {
+        stopPresenceHeartbeat();
+        session.username = '';
+        window.dispatchEvent(new window.CustomEvent('online-identity-lost', { detail: { name } }));
+        return;
+      }
       registerPresenceDisconnectHandlers();
       updatePresenceStatus();
     },
@@ -245,7 +270,9 @@ export function updatePresenceStatus() {
 }
 
 export function stopPresenceHeartbeat() {
+  presenceGeneration++;
   stopConnectionMonitor();
+  cancelPresenceDisconnects();
   if (presenceHeartbeat) {
     clearInterval(presenceHeartbeat);
     presenceHeartbeat = null;
@@ -267,7 +294,7 @@ export function stopPresenceHeartbeat() {
 
   if (session.username) {
     remove(ref(getDb(), `${config.paths.onlineUsers}/${session.userId}`)).catch(() => {});
-    remove(ref(getDb(), `${config.paths.takenNames}/${encodeName(session.username)}`)).catch(() => {});
+    void releaseUsername(session.username);
   }
 }
 // #endregion
