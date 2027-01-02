@@ -149,7 +149,7 @@
       <div class="game-wrapper">
         <div class="game-header">
           <div class="status-bar">
-            <span id="turn-indicator" class="turn red">紅方走棋</span>
+            <span id="turn-indicator" class="turn red" role="status" aria-atomic="true">紅方走棋</span>
             <span id="turn-indicator-sub" class="turn-sub"></span>
           </div>
           <div id="player-name-bar" class="player-name-bar hidden">
@@ -164,7 +164,7 @@
 
         <div class="board-and-record">
           <div class="board-container">
-            <canvas id="chess-board"></canvas>
+            <canvas id="chess-board" aria-label="中國象棋棋盤"></canvas>
           </div>
 
           <div id="move-record-panel" class="move-record-panel">
@@ -198,7 +198,7 @@
       <div class="game-wrapper gomoku-game-wrapper">
         <div class="gomoku-header">
           <div class="turn-indicator-box black">
-            <span id="gomoku-turn-indicator" class="turn">黑方走棋</span>
+            <span id="gomoku-turn-indicator" class="turn" role="status" aria-atomic="true">黑方走棋</span>
           </div>
         </div>
 
@@ -214,7 +214,7 @@
 
         <div class="board-and-record">
           <div class="board-container gomoku-board-container">
-            <canvas id="gomoku-board"></canvas>
+            <canvas id="gomoku-board" aria-label="五子棋棋盤"></canvas>
           </div>
 
           <div id="gomoku-move-record-panel" class="move-record-panel">
@@ -264,7 +264,7 @@
 
         <div class="board-and-record">
           <div class="board-container">
-            <canvas id="doudizhu-board"></canvas>
+            <canvas id="doudizhu-board" aria-label="鬥地主手牌"></canvas>
           </div>
 
           <div id="doudizhu-move-record-panel" class="move-record-panel hidden">
@@ -442,7 +442,7 @@
     </div>
 
     <!-- 版本標籤 (底部左側固定) -->
-    <div class="app-version" style="position:fixed;bottom:10px;left:10px;font-size:11px;color:rgba(255,255,255,0.45);pointer-events:none;z-index:200;">BoardGamesOnline v1.3.15</div>
+    <div class="app-version" style="position:fixed;bottom:10px;left:10px;font-size:11px;color:rgba(255,255,255,0.45);pointer-events:none;z-index:200;">BoardGamesOnline v1.3.16</div>
 
     <!-- 管理後台入口（僅限管理員，右下角隱蔽位置） -->
     <button id="btn-admin-entry" class="btn-admin-entry" title="管理後台">⚙</button>

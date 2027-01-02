@@ -1,5 +1,6 @@
 // TYPE-DEBT: pre-existing checkJs errors (config/{}-typing, DOM casts) - tracked for cleanup; do not add new untyped code here.
 // @ts-nocheck
+import { attachGameplayKeyboard } from './game-keyboard.js';
 // #region Shared Game Controller Base Class
 // Common functionality for GameController (Chinese Chess), GomokuGame and
 // Dou Dizhu. Game-specific logic is implemented via abstract methods and the
@@ -375,6 +376,7 @@ export class GameBase {
         this.render();
         this._initiallyPainted = true;
       }
+      this._keyboard = attachGameplayKeyboard(this);
 
       this._initFrame = requestAnimationFrame(() => {
         this._initFrame = null;
@@ -436,6 +438,8 @@ export class GameBase {
   }
 
   teardown() {
+    this._keyboard?.destroy();
+    this._keyboard = null;
     this.cancelPendingAI();
     this.cancelPendingOverlay();
     this.setRestartAttention(false);

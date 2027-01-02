@@ -1931,3 +1931,14 @@ button, input, select, textarea { font-family: var(--font-ui); }
 input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
 ::selection { background: var(--accent-gold); color: var(--bg-header); }
 html { scrollbar-color: var(--control-hover) var(--bg-header); }
+/* Native alternatives share the canvas handlers and current public state. */
+.game-keyboard-controls { inline-size: min(100%, 42rem); margin: .25rem auto; font-size: .875rem; }
+.game-keyboard-controls summary { cursor: pointer; color: #ffe098; }
+.game-keyboard-controls p { margin: .5rem; }
+.keyboard-board-grid { display: grid; grid-template-columns: repeat(var(--keyboard-columns), minmax(0, 1fr)); max-block-size: 15rem; overflow: auto; gap: .125rem; padding: .3rem; }
+.keyboard-board-grid button, .keyboard-card-list button { min-block-size: 1.75rem; padding: .2rem; background: #263b31; color: #fff; border: .0625rem solid #90a99b; font-size: .8rem; }
+.keyboard-card-list { display: flex; flex-wrap: wrap; gap: .25rem; max-block-size: 9rem; overflow: auto; }
+.keyboard-card-list button[aria-pressed=true], .keyboard-board-grid button[aria-pressed=true] { background: #76581d; }
+.game-keyboard-feedback { margin: 0; min-block-size: 0; font-size: .875rem; }
+.game-keyboard-feedback:empty { display: none; }
+canvas:focus-visible, .game-keyboard-controls button:focus-visible, .game-keyboard-controls summary:focus-visible { outline: .2rem solid #ffe098; outline-offset: .15rem; }

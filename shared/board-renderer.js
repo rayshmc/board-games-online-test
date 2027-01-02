@@ -28,6 +28,7 @@ export class BaseBoardRenderer {
     this.cellSize = 0;
     this.lastBoard = null;
     this.lastOpts = null;
+    this.onStateChange = null;
 
     if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
       this._ro = new ResizeObserver((entries) => {
@@ -216,6 +217,7 @@ export class BaseBoardRenderer {
       isFlipped,
       previewMove
     };
+    this.onStateChange?.();
 
     const dpr = window.devicePixelRatio || 1;
     let width = this.canvas.width / dpr;

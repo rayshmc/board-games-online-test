@@ -23,6 +23,7 @@ export class CardRenderer {
     this.isHotseat = false;
     this.humanIndex = 0;
     this.onCardSelect = null;
+    this.onStateChange = null;
     this.resize();
     this.bindEvents();
   }
@@ -137,6 +138,7 @@ export class CardRenderer {
   get countY() { return this.height * (this.compact ? 0.61 : 0.68); }
 
   render() {
+    this.onStateChange?.();
     const { ctx, width, height } = this;
     const felt = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.hypot(width, height) / 2);
     felt.addColorStop(0, '#197452');
