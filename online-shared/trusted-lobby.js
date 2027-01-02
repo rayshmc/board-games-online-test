@@ -126,11 +126,14 @@ export async function createTrustedLobby(config) {
     catch (e) { if (active()) notice(e.message); } finally { busy = false; }
   }
   async function poll() {
-    if (!active() || !token || polling || busy || document.hidden) return;
+    if (!active() || !token || polling || busy) return;
+    const leaseInterval = document.hidden ? 45000 : 15000;
+    if (document.hidden && Date.now() - heartbeatAt <= leaseInterval) return;
     polling = true; const visit = roomVisit;
     try {
-      if (Date.now() - heartbeatAt > 15000) { await request('heartbeat'); heartbeatAt = Date.now(); }
+      if (Date.now() - heartbeatAt > leaseInterval) { await request('heartbeat'); heartbeatAt = Date.now(); }
       if (!active() || visit !== roomVisit) return;
+      if (document.hidden) return;
       if (room) {
         const next = await request('read', {}, { roomId: room.id });
         if (active() && visit === roomVisit && !busy) await acceptRoom(next);

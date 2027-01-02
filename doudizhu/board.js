@@ -121,7 +121,7 @@ export class CardRenderer {
       if (state[key] !== undefined) this[key] = state[key];
     }
     if (state.selectedIndices !== undefined) this.selectedIndices = new Set(state.selectedIndices);
-    this.canvas.setAttribute('aria-label', this.handSizes.map((count, i) =>
+    this.canvas.setAttribute('aria-label', '鬥地主牌桌；' + this.handSizes.map((count, i) =>
       `${this.seatName(i)}：剩餘 ${count} 張`
     ).join('；'));
     this.render();
