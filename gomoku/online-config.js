@@ -25,18 +25,21 @@ export const ONLINE_CONFIG = {
   },
   // Role names for chat badges
   roleNames: (role) => {
+    role = typeof role === 'string' ? role.replace(/Player$/, '') : role;
     if (role === 'black') return '黑方玩家';
     if (role === 'white') return '白方玩家';
     if (role === 'unseated') return '尚未入座的玩家';
     return '旁觀者';
   },
   roleShort: (role) => {
+    role = typeof role === 'string' ? role.replace(/Player$/, '') : role;
     if (role === 'black') return '黑';
     if (role === 'white') return '白';
     if (role === 'unseated') return '未';
     return '觀';
   },
   roleClass: (role) => {
+    role = typeof role === 'string' ? role.replace(/Player$/, '') : role;
     if (role === 'black') return 'black';
     if (role === 'white') return 'white';
     if (role === 'unseated') return 'unseated';

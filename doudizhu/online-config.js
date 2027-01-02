@@ -76,6 +76,7 @@ export const ONLINE_CONFIG = {
     empty: '目前沒有旁觀者'
   },
   roleNames: (role) => {
+    role = typeof role === 'string' ? role.replace(/Player$/, '') : role;
     if (role === 'landlord') return '地主';
     if (role === 'farmer1') return '農民1';
     if (role === 'farmer2') return '農民2';
@@ -83,6 +84,7 @@ export const ONLINE_CONFIG = {
     return '旁觀者';
   },
   roleShort: (role) => {
+    role = typeof role === 'string' ? role.replace(/Player$/, '') : role;
     if (role === 'landlord') return '主';
     if (role === 'farmer1') return '農1';
     if (role === 'farmer2') return '農2';
@@ -90,6 +92,7 @@ export const ONLINE_CONFIG = {
     return '觀';
   },
   roleClass: (role) => {
+    role = typeof role === 'string' ? role.replace(/Player$/, '') : role;
     if (role === 'landlord') return 'landlord';
     if (role === 'farmer1') return 'farmer';
     if (role === 'farmer2') return 'farmer';
