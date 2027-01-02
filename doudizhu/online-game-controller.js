@@ -2,6 +2,8 @@
 import { createOnlineGameBase } from '../online-shared/online-game-base.js';
 import { DouDizhuGame } from './game-controller.js';
 import { ONLINE_CONFIG } from './online-config.js';
+import { initTrustedGame } from '../online-shared/trusted-game.js';
+import { usesTrustedOnline } from '../online-shared/trusted-client.js';
 
 // Create the parameterized base class with Dou Dizhu config
 const OnlineDouDizhuBase = createOnlineGameBase(ONLINE_CONFIG);
@@ -41,6 +43,7 @@ class OnlineDouDizhu extends OnlineDouDizhuBase {
 }
 
 export function initOnlineDouDizhuGame(roomData, userId, role) {
+  if (usesTrustedOnline()) return initTrustedGame(DouDizhuGame, ONLINE_CONFIG, roomData, userId, role);
   const seat = seats.find(key => userId && roomData[key]?.id === userId);
   return new OnlineDouDizhu(DouDizhuGame, roomData, userId, seat ?? 'spectator');
 }

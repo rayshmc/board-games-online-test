@@ -8,6 +8,7 @@ import {
 } from 'firebase/database';
 import { getDb } from './online-context.js';
 import { encodeName } from './online-identity.js';
+import { usesTrustedOnline, trustedAdmin } from './trusted-client.js';
 
 // Firebase 節點鍵名不能包含 . # $ [ ] / — 將信箱編碼為安全的鍵名。
 export function encodeAdminKey(email) {
@@ -36,6 +37,7 @@ export const ADMIN_OWNER_EMAIL = 'raysoncheng01@gmail.com';
 
 // 確保擁有者已寫入 admins 節點（若不存在則建立，若已存在則不覆寫）。
 export async function ensureOwnerSeeded() {
+  if (usesTrustedOnline()) return;
   const db = getDb();
   const key = encodeAdminKey(ADMIN_OWNER_EMAIL);
   const snapshot = await get(ref(db, `admins/${key}`));
@@ -50,6 +52,7 @@ export async function ensureOwnerSeeded() {
 
 // 取得所有管理員（陣列，每筆含 email/name/addedBy/addedAt）。
 export async function listAdmins() {
+  if (usesTrustedOnline()) return trustedAdmin('list');
   const db = getDb();
   const snapshot = await get(ref(db, 'admins'));
   if (!snapshot.exists()) return [];
@@ -67,7 +70,8 @@ export async function listAdmins() {
 }
 
 // 檢查指定信箱是否為管理員。
-export async function isAdmin(email) {
+export async function isAdmin(email, credential = undefined) {
+  if (usesTrustedOnline()) return (await trustedAdmin('check', { email }, credential)).approved;
   if (!email) return false;
   const db = getDb();
   const key = encodeAdminKey(email);
@@ -95,6 +99,7 @@ export function normalizeAdminEmail(value) {
 export async function addAdmin(email, name, addedBy) {
   email = normalizeAdminEmail(email);
   if (!email) throw new Error('請輸入有效的電子郵件地址。');
+  if (usesTrustedOnline()) return trustedAdmin('add', { email, name });
   const db = getDb();
   const key = encodeAdminKey(email);
   await set(ref(db, `admins/${key}`), {
@@ -109,6 +114,7 @@ export async function removeAdmin(email) {
   if (!email || email.toLowerCase() === ADMIN_OWNER_EMAIL.toLowerCase()) {
     throw new Error('不能移除系統擁有者');
   }
+  if (usesTrustedOnline()) return trustedAdmin('remove', { email });
   const db = getDb();
   const key = encodeAdminKey(email);
   await remove(ref(db, `admins/${key}`));
@@ -118,6 +124,7 @@ export async function removeAdmin(email) {
 
 // 取得所有對局房間（rooms 節點，跨全部遊戲）。
 export async function listAllRooms() {
+  if (usesTrustedOnline()) return trustedAdmin('rooms');
   const db = getDb();
   const snapshot = await get(ref(db, 'rooms'));
   if (!snapshot.exists()) return [];
@@ -145,6 +152,7 @@ export async function listAllRooms() {
 
 // 刪除指定房間。
 export async function deleteRoom(roomId) {
+  if (usesTrustedOnline()) return trustedAdmin('delete', { roomId });
   const db = getDb();
   await remove(ref(db, `rooms/${roomId}`));
 }
@@ -153,6 +161,7 @@ export async function deleteRoom(roomId) {
 
 // 取得所有線上使用者（online_users 節點）。
 export async function listOnlineUsers() {
+  if (usesTrustedOnline()) return trustedAdmin('users');
   const db = getDb();
   const snapshot = await get(ref(db, 'online_users'));
   if (!snapshot.exists()) return [];
@@ -174,6 +183,7 @@ export async function listOnlineUsers() {
 // 2. 釋放其暱稱 (taken_names/{encodedName})
 // 3. 將其從所有房間的座位與旁觀者中移除
 export async function kickUser(userId) {
+  if (usesTrustedOnline()) return trustedAdmin('kick', { userId });
   const db = getDb();
 
   // 1. 讀取使用者暱稱（用於釋放 taken_names）

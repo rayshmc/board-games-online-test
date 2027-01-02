@@ -7,12 +7,17 @@ import * as onlineIdentity from './online-identity.js';
 import { createRoomListModule } from './online-room-list.js';
 import { createRoomsModule } from './online-rooms.js';
 import { createNavigationModule } from './online-navigation.js';
+import { usesTrustedOnline } from './trusted-client.js';
 
 /**
  * @param {any} config
  * @param {{ getSessionKey?: () => string, getToastFn?: () => (message: string, durationMs?: number) => void }} [options]
  */
 export async function createLobbyModule(config, { getSessionKey, getToastFn } = {}) {
+  if (usesTrustedOnline()) {
+    const { createTrustedLobby } = await import('./trusted-lobby.js');
+    return createTrustedLobby(config);
+  }
   // Initialize shared online context with game-specific config
   const { session } = await initOnlineContext(config);
 

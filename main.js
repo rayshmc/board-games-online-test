@@ -18,6 +18,7 @@ import {
   ADMIN_OWNER_EMAIL
 } from './online-shared/online-admin.js';
 import { initOnlineContext, getSession } from './online-shared/online-context.js';
+import { setAdminCredential } from './online-shared/trusted-client.js';
 // CODE GUARD: GameRegistry and error boundary must exist as source files, not
 // just bundled artifacts. See ISSUES.md "Missing Source Files: GameRegistry and
 // ErrorBoundary imported but not in source tree". If these imports ever fail,
@@ -50,6 +51,7 @@ Stack: ${stack}` : '');
 let adminPopup = null;
 let adminLoginGeneration = 0;
 function clearAdmin() {
+  setAdminCredential(null);
   adminLoginGeneration++;
   adminPopup = null;
   currentAdminEmail = null;
@@ -786,6 +788,7 @@ const launchDouDizhuLocalPvE = withGameErrorBoundary('doudizhu', launchDouDizhuL
 function bindDouDizhuLocalButtons() {
   const game = gameRegistry.get('doudizhu');
   if (!game) return;
+  if (game.trustedOnline) return;
 
   // Bid buttons
   const bid1Btn = document.getElementById('btn-doudizhu-bid1');
@@ -1092,7 +1095,7 @@ window.addEventListener('message', async event => {
         if (!isCurrentLogin()) return null;
         checkLoginDeadline();
         if (identity.error || !identity.email) return identity;
-        return { ...identity, approved: await isAdmin(identity.email) };
+        return { ...identity, approved: await isAdmin(identity.email, credential) };
       })(),
       new Promise((_, reject) => {
         loginTimer = setTimeout(() => reject(new Error('ADMIN_LOGIN_TIMEOUT')), 20000);
@@ -1122,6 +1125,7 @@ window.addEventListener('message', async event => {
       return;
     }
     currentAdminEmail = googleEmail;
+    setAdminCredential(credential);
     adminPopup = null;
     setOwnerCredential(canEdit && googleEmail === ADMIN_OWNER_EMAIL ? credential : null);
     if (adminLoginError) adminLoginError.classList.add('hidden');
