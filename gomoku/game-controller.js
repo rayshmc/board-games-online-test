@@ -288,7 +288,7 @@ class GomokuGame extends GameBase {
     }
 
     this.selected = null;
-    this.updatePlayerTurnHighlight();
+    this.updateStatus();
     this.renderMoveRecord();
     this.render();
 
@@ -322,7 +322,7 @@ class GomokuGame extends GameBase {
     if (this.isGameOver) return;
     
     const lastMove = this.lastMove;
-    if (!lastMove) return;
+    if (!lastMove) { this.updateStatus(); return; }
 
     const color = this.board[lastMove.row][lastMove.col];
     if (!color) return;

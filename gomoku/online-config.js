@@ -58,7 +58,7 @@ export const ONLINE_CONFIG = {
     if (controller.isGameOver) return;
     
     const lastMove = controller.lastMove;
-    if (!lastMove) return;
+    if (!lastMove) { controller.updateStatus(); return; }
 
     const color = controller.board[lastMove.row][lastMove.col];
     if (!color) return;
